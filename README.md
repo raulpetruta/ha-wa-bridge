@@ -301,6 +301,8 @@ action:
       entity_id: light.living_room
 ```
 
+Messages you send yourself (from your phone or WhatsApp Web) are ignored by default. If you're testing a trigger by messaging from the same account the bridge is linked to, turn on `detect_own_messages` in the add-on options (group messages only).
+
 #### Message details
 Every received message is available to automations as `trigger.event.data.*`:
 
@@ -500,6 +502,24 @@ The token must exist in **both** places: the add-on's **Configuration** tab *and
 - **The token doesn't match.** Open **Settings → Devices & services → WhatsApp Bridge** and use **Reauthenticate** with exactly the same value as the add-on's `api_token` option. The prompt may appear as a repair card on the integration page, not necessarily under the notification bell. If there is no card, use **⋮ → Reload** on the integration or restart Home Assistant to trigger it.
 - **Last resort:** remove and re-add the integration. This works, but it deletes the saved notify targets — recreate them afterwards.
 - Check the add-on log for the rejection messages — they say whether a token was missing or wrong. If the bridge itself shows a QR code, re-link WhatsApp under **WhatsApp → Linked devices** on your phone. The phone's WhatsApp app needs no other changes.
+
+#### Action fails with "not linked" or "not connected"
+
+From 3.5.1, sending fails with an error instead of silently dropping the message when the bridge can't reach WhatsApp:
+
+- **"not linked to WhatsApp yet"**: scan the QR code from the Home Assistant notification (WhatsApp → Linked devices on your phone).
+- **"not connected"**: the integration can't reach the bridge. Check that the add-on is running and the bridge URL is right.
+- **"not connected to WhatsApp right now"**: WhatsApp dropped the connection and the bridge is reconnecting. Try again in a minute.
+
+If an automation should carry on even when the message can't be sent, add `continue_on_error: true` to that step:
+
+```yaml
+- action: wa_bridge.send_message
+  continue_on_error: true
+  data:
+    group_id: "120363000000000000"
+    message: "Front door opened"
+```
 
 #### Bridge stops responding until restarted
 
