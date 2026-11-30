@@ -836,10 +836,23 @@ function outgoingContent(text, media, rawMentions) {
     const mime = media.mimetype || 'application/octet-stream';
     const caption = text || undefined;
 
+    if (mime === 'image/gif') {
+        // WhatsApp silently drops image/gif sent as a photo — send it as a file.
+        if (mentioned.mentions) {
+            console.error('Mentions are only sent with text, photo, and video messages.');
+        }
+        return {
+            document: buffer,
+            mimetype: 'image/gif',
+            fileName: media.filename || 'animation.gif',
+            caption,
+        };
+    }
     if (mime.startsWith('image/') || mime.startsWith('video/')) {
         const content = mime.startsWith('image/')
             ? { image: buffer, caption: mentioned.text || undefined, mimetype: mime }
             : { video: buffer, caption: mentioned.text || undefined, mimetype: mime };
+        if (content.video && media.gif_playback) content.gifPlayback = true;
         if (mentioned.mentions) content.mentions = mentioned.mentions;
         return content;
     }

@@ -1,64 +1,47 @@
-const WebSocket = require('ws');
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-// Authenticate with the bridge API token (add-on option api_token / Docker env API_TOKEN).
-const token = process.env.API_TOKEN;
-if (!token) {
-    console.error('Set API_TOKEN to the bridge API token before running this script.');
-    process.exit(1);
-}
+process.env.WA_DATA_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-media-'));
 
-const ws = new WebSocket('ws://localhost:3000', { headers: { Authorization: `Bearer ${token}` } });
+const bridge = require('./index.js');
 
-ws.on('open', function open() {
-  console.log('Connected to WA Bridge');
+const media = (mimetype, extra = {}) => ({
+    data: Buffer.from('x').toString('base64'),
+    mimetype,
+    ...extra,
 });
 
-ws.on('message', function message(data) {
-  const msg = JSON.parse(data);
-  // console.log('Received:', msg);
-  
-  if (msg.type === 'status' && (msg.status === 'ready' || msg.status === 'authenticated')) {
-      console.log('Bridge is ready. Sending media test...');
-      
-      // Small 1x1 red pixel base64 png
-      const base64Image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-      
-      const payload = {
-          type: 'send_message',
-          number: '1234567890', // Replace with valid number or use your own if testing live
-          message: 'This is a media test message.',
-          media: {
-              mimetype: 'image/png',
-              data: base64Image,
-              filename: 'test.png'
-          }
-      };
-      
-      ws.send(JSON.stringify(payload));
-      
-      // Also test broadcast with media
-      const broadcastPayload = {
-          type: 'broadcast',
-          targets: ['Test Group'], 
-          message: 'Broadcast media test',
-          media: {
-              mimetype: 'image/png',
-              data: base64Image,
-              filename: 'broadcast_test.png'
-          }
-      };
+// GIFs are sent as a file attachment — WhatsApp drops image/gif sent as photo.
+let content = bridge.outgoingContent('cap', media('image/gif', { filename: 'dance.gif' }));
+assert.strictEqual(content.mimetype, 'image/gif');
+assert.strictEqual(content.fileName, 'dance.gif');
+assert.strictEqual(content.caption, 'cap');
+assert.ok(content.document);
+assert.strictEqual(content.image, undefined);
 
-      setTimeout(() => {
-          console.log('Sending broadcast media test...');
-          ws.send(JSON.stringify(broadcastPayload));
-      }, 2000);
+content = bridge.outgoingContent('', media('image/gif'));
+assert.strictEqual(content.fileName, 'animation.gif');
 
-      // Close after a delay
-      setTimeout(() => {
-          console.log('Closing connection...');
-          ws.close();
-      }, 5000);
-  } else if (msg.type === 'qr') {
-      console.log('QR Code received (waiting for auth...)');
-  }
-});
+// MP4 with gif_playback loops like a GIF.
+content = bridge.outgoingContent('', media('video/mp4', { gif_playback: true }));
+assert.ok(content.video);
+assert.strictEqual(content.gifPlayback, true);
+
+// MP4 without the flag stays a normal video.
+content = bridge.outgoingContent('', media('video/mp4'));
+assert.ok(content.video);
+assert.strictEqual(content.gifPlayback, undefined);
+
+// PNG is still a photo.
+content = bridge.outgoingContent('', media('image/png'));
+assert.ok(content.image);
+assert.strictEqual(content.document, undefined);
+
+// Other files stay documents.
+content = bridge.outgoingContent('', media('application/pdf', { filename: 'doc.pdf' }));
+assert.ok(content.document);
+assert.strictEqual(content.fileName, 'doc.pdf');
+
+console.log('media content checks passed');

@@ -17,7 +17,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -125,14 +125,16 @@ async def _get_media_data(hass: HomeAssistant, media_url, media_path):
                     filename = os.path.basename(url_path)
         except Exception as e:
             _LOGGER.error("Failed to fetch media from URL %s: %s", media_url, e)
-            return None
+            raise HomeAssistantError(f"Could not download media from {media_url}: {e}") from e
 
     elif media_path:
+        if not hass.config.is_allowed_path(media_path):
+            _LOGGER.error("Media path %s is not allowed", media_path)
+            raise HomeAssistantError(
+                f"Media path {media_path} is not allowed. "
+                "Add its folder to allowlist_external_dirs in configuration.yaml."
+            )
         try:
-            if not hass.config.is_allowed_path(media_path):
-                _LOGGER.error("Media path %s is not allowed", media_path)
-                return None
-
             def read_file():
                 with open(media_path, "rb") as f:
                     return f.read()
@@ -143,7 +145,7 @@ async def _get_media_data(hass: HomeAssistant, media_url, media_path):
             filename = os.path.basename(media_path)
         except Exception as e:
             _LOGGER.error("Failed to read media from path %s: %s", media_path, e)
-            return None
+            raise HomeAssistantError(f"Could not read media file {media_path}: {e}") from e
 
     if data:
         return {
@@ -170,6 +172,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
         media_path = call.data.get("media_path")
 
         media = await _get_media_data(hass, media_url, media_path)
+        if media and call.data.get("gif_playback"):
+            media["gif_playback"] = True
         mentions = call.data.get("mentions")
 
         await bridge.send_message(number, message, group, group_id, media, mentions)
@@ -287,6 +291,8 @@ def _async_register_notify_service(hass: HomeAssistant) -> None:
 
         message = format_notify_message(call.data.get("message", ""), call.data.get("title"))
         media = await _get_media_data(hass, extra.get("media_url"), extra.get("media_path"))
+        if media and extra.get("gif_playback"):
+            media["gif_playback"] = True
         number = normalize_phone_number(extra.get(CONF_NUMBER))
         group = normalize_text(extra.get(CONF_GROUP)) or None
         group_id = normalize_text(extra.get(CONF_GROUP_ID)) or None

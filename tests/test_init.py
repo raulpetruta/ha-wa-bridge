@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from unittest.mock import MagicMock
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.wa_bridge.const import (
@@ -229,3 +230,78 @@ async def test_devices_align_with_notify_entities(hass: HomeAssistant, fake_brid
     ]
     assert len(devices) == 1
     assert devices[0].identifiers == {(DOMAIN, entry1.entry_id)}
+
+
+async def test_disallowed_media_path_fails_loudly(hass: HomeAssistant, fake_bridges):
+    """A media_path outside allowlist_external_dirs raises; nothing is sent."""
+    entry = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry)
+    (bridge,) = fake_bridges
+
+    with pytest.raises(HomeAssistantError, match="not allowed"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_MESSAGE,
+            {
+                "number": "40741111111",
+                "message": "hi",
+                "media_path": "/not-allowed/photo.jpg",
+            },
+            blocking=True,
+        )
+    bridge.send_message.assert_not_awaited()
+
+
+async def test_gif_playback_reaches_bridge(
+    hass: HomeAssistant, fake_bridges, tmp_path
+):
+    """An allowed media_path with gif_playback forwards media['gif_playback']."""
+    entry = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry)
+    (bridge,) = fake_bridges
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"mp4")
+    hass.config.allowlist_external_dirs.add(str(tmp_path))
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        {
+            "number": "40741111111",
+            "message": "loop it",
+            "media_path": str(clip),
+            "gif_playback": True,
+        },
+        blocking=True,
+    )
+    bridge.send_message.assert_awaited_once()
+    media = bridge.send_message.await_args.args[4]
+    assert media["gif_playback"] is True
+    assert media["mimetype"] == "video/mp4"
+
+
+async def test_media_url_failure_fails_loudly(hass: HomeAssistant, fake_bridges):
+    """A broken media_url raises instead of sending the text alone."""
+    from unittest.mock import patch
+
+    entry = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry)
+    (bridge,) = fake_bridges
+
+    session = MagicMock()
+    session.get.side_effect = OSError("connection refused")
+    with patch(
+        "custom_components.wa_bridge.async_get_clientsession", return_value=session
+    ), pytest.raises(HomeAssistantError, match="Could not download media"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_MESSAGE,
+            {
+                "number": "40741111111",
+                "message": "hi",
+                "media_url": "http://127.0.0.1:9/x.jpg",
+            },
+            blocking=True,
+        )
+    bridge.send_message.assert_not_awaited()

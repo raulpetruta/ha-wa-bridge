@@ -54,6 +54,12 @@ send_message:
       required: false
       selector:
         text:
+    gif_playback:
+      name: GIF Playback
+      description: Loop an MP4 video like a GIF (no sound, autoplays).
+      required: false
+      selector:
+        boolean:
 
 
 send_broadcast:

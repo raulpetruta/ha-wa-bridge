@@ -253,7 +253,12 @@ action:
 ```
 
 ### Sending Media
-You can send images or files using either a URL (`media_url`) or a local path (`media_path`).
+You can send images or files using either a URL (`media_url`) or a local path (`media_path`). What arrives on the phone depends on the file type:
+
+- **JPG/PNG/WebP** arrive as photos, **MP4 (H.264)** as video, audio as audio.
+- **`gif_playback: true`** (on `send_message` and `notify.whatsapp` `data`) loops an MP4 like a GIF — no sound, autoplays.
+- **GIF files arrive as a file attachment** — WhatsApp does not accept GIF images sent as photos.
+- Anything else arrives as a document.
 
 #### Using a URL
 ```yaml
@@ -265,7 +270,15 @@ data:
 ```
 
 #### Using a Local File
-Ensure the path is accessible by Home Assistant, for example under `/config` or `/media`. Avoid `/config/www` for private files, because everything there is served unauthenticated at `/local/`.
+Ensure the path is accessible by Home Assistant, for example under `/config` or `/media`. Other folders must be listed in `allowlist_external_dirs` in `configuration.yaml`:
+
+```yaml
+homeassistant:
+  allowlist_external_dirs:
+    - /media/security
+```
+
+Avoid `/config/www` for private files, because everything there is served unauthenticated at `/local/`.
 ```yaml
 service: wa_bridge.send_broadcast
 data:

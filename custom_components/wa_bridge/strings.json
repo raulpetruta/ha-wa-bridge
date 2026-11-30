@@ -120,6 +120,10 @@
         "media_path": {
           "name": "Media Path",
           "description": "Local path to the media file to send (optional)."
+        },
+        "gif_playback": {
+          "name": "GIF Playback",
+          "description": "Loop an MP4 video like a GIF (no sound, autoplays)."
         }
       }
     },
