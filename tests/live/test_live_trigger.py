@@ -66,6 +66,9 @@ async def test_live_group_trigger(hass: HomeAssistant):
                     "data": {
                         "group": "{{ trigger.from_group }}",
                         "body": "{{ trigger.event.body }}",
+                        "sender": "{{ trigger.sender }}",
+                        "sender_name": "{{ trigger.sender_name }}",
+                        "description": "{{ trigger.description }}",
                     },
                 },
             }

@@ -47,6 +47,34 @@ def _message_event(entry_id: str | None = None, **data) -> dict:
     return payload
 
 
+async def test_event_trigger_exposes_sender_fields(hass: HomeAssistant):
+    """trigger.sender and trigger.sender_name mirror the event data."""
+    action = AsyncMock()
+    await trigger.async_attach_trigger(
+        hass,
+        trigger.TRIGGER_SCHEMA({"platform": "wa_bridge"}),
+        action,
+        {},
+    )
+
+    hass.bus.async_fire(
+        EVENT_MESSAGE_RECEIVED,
+        _message_event(
+            "entry-1",
+            sender="40741111111",
+            senderName="Ana",
+            chatName="Family Group",
+            isGroup=True,
+        ),
+    )
+    await hass.async_block_till_done()
+
+    fired = action.await_args.args[0]["trigger"]
+    assert fired["sender"] == "40741111111"
+    assert fired["sender_name"] == "Ana"
+    assert fired["description"] == "WhatsApp message from Ana (Family Group)"
+
+
 def test_trigger_schema_accepts_old_and_new_configs():
     """Trigger configs without config_entry_id still validate."""
     old = trigger.TRIGGER_SCHEMA({"platform": "wa_bridge", "contains_text": "hi"})

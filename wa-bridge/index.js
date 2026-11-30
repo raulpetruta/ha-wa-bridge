@@ -1040,6 +1040,10 @@ async function handleIncomingMessage(msg) {
         timestamp: Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000),
         hasMedia: Boolean(info),
         author: isGroup ? senderJid : null,
+        sender: phoneFromJid(msg.key.fromMe ? (sock?.user?.id || '') : senderJid),
+        senderName: msg.key.fromMe
+            ? (sock?.user?.name || msg.pushName || '')
+            : (msg.pushName || ''),
         deviceType: null,
         isForwarded: Boolean(content?.extendedTextMessage?.contextInfo?.isForwarded
             || content?.imageMessage?.contextInfo?.isForwarded

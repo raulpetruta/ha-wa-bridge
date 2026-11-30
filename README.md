@@ -288,6 +288,29 @@ action:
       entity_id: light.living_room
 ```
 
+#### Message details
+Every received message is available to automations as `trigger.event.data.*`:
+
+- `from` – sender JID for direct messages, the group JID for group messages
+- `to` – your own JID (DM) or the group JID
+- `body` – message text (or media caption)
+- `sender` – the sender's phone number (works for DMs and group participants; empty until WhatsApp maps their number)
+- `senderName` – the sender's WhatsApp display name, when known
+- `author` – participant JID for group messages (`null` for DMs)
+- `isGroup`, `chatName`, `groupId`, `fromMe`, `timestamp`, `hasMedia`
+- `mediaPath`, `mediaFilename`, `mediaMimetype` – only when media was downloaded
+
+The trigger also exposes `trigger.sender` and `trigger.sender_name` shortcuts:
+
+```yaml
+trigger:
+  - platform: wa_bridge
+action:
+  - service: notify.persistent_notification
+    data:
+      message: "{{ trigger.sender_name }} ({{ trigger.sender }}): {{ trigger.event.data.body }}"
+```
+
 ### Group Message Trigger
 To trigger an automation from a group message, use `from_group` with the exact group name:
 

@@ -103,6 +103,12 @@ async def async_attach_trigger(
             if equals_text.strip().lower() != body.strip().lower():
                 return
 
+        sender_name = data.get("senderName") or ""
+        if sender_name:
+            who = f"{sender_name} ({chat_name})" if is_group and chat_name else sender_name
+        else:
+            who = chat_name if is_group else sender
+
         await action(
             {
                 "trigger": {
@@ -112,12 +118,11 @@ async def async_attach_trigger(
                     "from_number": sender,
                     "from_group": chat_name,
                     "from_group_id": group_id,
+                    "sender": data.get("sender"),
+                    "sender_name": sender_name,
                     ATTR_CONFIG_ENTRY_ID: data.get(ATTR_CONFIG_ENTRY_ID),
                     ATTR_INSTANCE: data.get(ATTR_INSTANCE),
-                    "description": (
-                        f"WhatsApp message from "
-                        f"{chat_name if is_group else sender}"
-                    ),
+                    "description": f"WhatsApp message from {who}",
                 }
             },
             event.context,
