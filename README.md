@@ -488,6 +488,10 @@ The token must exist in **both** places: the add-on's **Configuration** tab *and
 - **Last resort:** remove and re-add the integration. This works, but it deletes the saved notify targets — recreate them afterwards.
 - Check the add-on log for the rejection messages — they say whether a token was missing or wrong. If the bridge itself shows a QR code, re-link WhatsApp under **WhatsApp → Linked devices** on your phone. The phone's WhatsApp app needs no other changes.
 
+#### Bridge stops responding until restarted
+
+The bridge reconnects to WhatsApp on its own with exponential backoff (3s up to 60s), so a dropped connection should recover by itself — watch the add-on log for `Reconnecting to WhatsApp` lines. For extra safety, enable the **Watchdog** toggle on the add-on's **Info** tab so the Supervisor restarts it if the port stops answering. A `504 Gateway Time-out` HTML page in the add-on log viewer comes from Home Assistant's log page timing out, not from the bridge itself.
+
 ## Configuration
 
 ### Add-on Configuration

@@ -1,5 +1,5 @@
 name: "WhatsApp Bridge"
-version: "3.4.0"
+version: "3.4.1"
 slug: "ha_wa_bridge"
 description: "WhatsApp Web Bridge for Home Assistant"
 url: "https://github.com/raulpetruta/ha-wa-bridge"
@@ -8,6 +8,7 @@ arch:
   - amd64
 startup: application
 boot: auto
+watchdog: "tcp://[HOST]:[PORT:3000]"
 homeassistant_api: true
 map:
   - type: media

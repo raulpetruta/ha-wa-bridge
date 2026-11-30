@@ -1153,6 +1153,11 @@ async function handleConnectionUpdate(update) {
     }
 
     if (connection === 'open') {
+        reconnectAttempts = 0;
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
         console.log('WhatsApp Client is ready!');
         isReady = true;
         lastQr = null;
@@ -1182,13 +1187,33 @@ async function handleConnectionUpdate(update) {
             return;
         }
 
-        setTimeout(() => {
-            startSocket().catch((err) => {
-                console.error('Failed to reconnect:', err);
-                process.exit(1);
-            });
-        }, 3000);
+        scheduleReconnect('the connection close');
     }
+}
+
+const RECONNECT_BASE_DELAY_MS = 3000;
+const RECONNECT_MAX_DELAY_MS = 60000;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
+
+function reconnectDelay(attempt) {
+    // 3s, 6s, 12s, 24s, 48s, then capped at 60s.
+    return Math.min(RECONNECT_BASE_DELAY_MS * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
+}
+
+function scheduleReconnect(reason) {
+    if (reconnectTimer) return;
+    const delay = reconnectDelay(reconnectAttempts);
+    reconnectAttempts += 1;
+    const suffix = reason ? ` after ${reason}` : '';
+    console.log(`Reconnecting to WhatsApp in ${delay / 1000}s (attempt ${reconnectAttempts})${suffix}...`);
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        startSocket().catch((err) => {
+            console.error(`Failed to start the WhatsApp connection: ${err && err.message}`);
+            scheduleReconnect('the failed start');
+        });
+    }, delay);
 }
 
 async function resolveWaVersion() {
@@ -1275,30 +1300,40 @@ async function startSocket() {
 
 async function startClient() {
     console.log('Initializing WhatsApp client...');
+    let baileys;
     try {
-        const baileys = await import('@whiskeysockets/baileys');
-        makeWASocket = baileys.default;
-        ({
-            useMultiFileAuthState,
-            DisconnectReason,
-            downloadMediaMessage,
-            getAggregateVotesInPollMessage,
-            generateWAMessageFromContent,
-            Browsers,
-            isLidUser,
-            fetchLatestWaWebVersion,
-            decryptPollVote,
-            getKeyAuthor,
-            jidNormalizedUser,
-            updateMessageWithPollUpdate,
-        } = baileys);
-        loadStoredPolls();
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        await startSocket();
+        // Without Baileys there is nothing to retry — only a Supervisor or
+        // manual restart can fix this, so exiting is the right signal.
+        baileys = await import('@whiskeysockets/baileys');
     } catch (err) {
         console.error('Failed to initialize client:', err);
         console.log('Exiting to trigger restart and lock cleanup...');
         process.exit(1);
+    }
+    makeWASocket = baileys.default;
+    ({
+        useMultiFileAuthState,
+        DisconnectReason,
+        downloadMediaMessage,
+        getAggregateVotesInPollMessage,
+        generateWAMessageFromContent,
+        Browsers,
+        isLidUser,
+        fetchLatestWaWebVersion,
+        decryptPollVote,
+        getKeyAuthor,
+        jidNormalizedUser,
+        updateMessageWithPollUpdate,
+    } = baileys);
+    loadStoredPolls();
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    try {
+        await startSocket();
+    } catch (err) {
+        // Transient failures (auth state, network) recover on their own:
+        // keep retrying with backoff instead of leaving the bridge dead.
+        console.error(`Failed to start the WhatsApp connection: ${err && err.message}`);
+        scheduleReconnect('the failed start');
     }
 }
 
@@ -1323,6 +1358,7 @@ module.exports = {
     resolveChatId,
     isGroupChat,
     isLoggedOut,
+    reconnectDelay,
     senderPhoneJid,
     rememberPoll,
     loadStoredPolls,
