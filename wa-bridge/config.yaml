@@ -1,5 +1,5 @@
 name: "WhatsApp Bridge"
-version: "3.2.0"
+version: "3.2.1"
 slug: "ha_wa_bridge"
 description: "WhatsApp Web Bridge for Home Assistant"
 url: "https://github.com/raulpetruta/ha-wa-bridge"

@@ -1133,6 +1133,7 @@ async function handleConnectionUpdate(update) {
         isReady = false;
         qrcode.toString(qr, { type: 'terminal', small: true }, (err, url) => {
             if (!err) console.log(url);
+            console.log('QR code hard to scan here? Add the WhatsApp integration in Home Assistant and scan the QR image from its notification instead.');
         });
         broadcast({ type: 'qr', data: qr });
     }
