@@ -754,6 +754,9 @@ wss.on('connection', (ws) => {
 }
 
 async function resolveChatId(number, group_name, group_id) {
+    if (typeof group_id === 'number' && !Number.isSafeInteger(group_id)) {
+        console.warn(`group_id ${group_id} arrived as a number and lost precision. Send it as text (update the integration).`);
+    }
     if (group_id) {
         const bare = String(group_id).replace(/@g\.us$/, '');
         if (/^[\d-]+$/.test(bare)) {

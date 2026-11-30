@@ -100,6 +100,21 @@ class WhatsAppBridge:
                 _LOGGER.info("Reconnecting in 5 seconds...")
                 await asyncio.sleep(5)
 
+    async def _send_json(self, payload: dict) -> None:
+        """Send a command, keeping ids and numbers as text.
+
+        Templates render "441234567890" or a group id to an int. JavaScript
+        can't hold an 18-digit group id exactly, so the bridge would get a
+        rounded, wrong id. Sending them as strings avoids that.
+        """
+        for key in ("number", "group_name", "group_id"):
+            if payload.get(key) is not None:
+                payload[key] = str(payload[key]).strip()
+        for key in ("targets", "mentions"):
+            if isinstance(payload.get(key), list):
+                payload[key] = [str(item).strip() for item in payload[key]]
+        await self._ws.send_json(payload)
+
     async def stop(self):
         self._running = False
         self._fail_group_waiters("WhatsApp Bridge is not connected")
@@ -136,7 +151,7 @@ class WhatsAppBridge:
              _LOGGER.error("Neither number, group_name, nor group_id provided")
              return
 
-        await self._ws.send_json(payload)
+        await self._send_json(payload)
 
     async def send_broadcast(self, targets: list[str], message: str, media: dict | None = None):
         """Send a broadcast message via the bridge."""
@@ -153,7 +168,7 @@ class WhatsAppBridge:
         if media:
             payload["media"] = media
         
-        await self._ws.send_json(payload)
+        await self._send_json(payload)
 
     async def send_poll(self, number: str | None, group_name: str | None, message: str, options: list[str], allow_multiple_answers: bool, group_id: str | None = None):
         """Send a poll via the bridge."""
@@ -181,7 +196,7 @@ class WhatsAppBridge:
              _LOGGER.error("Neither number, group_name, nor group_id provided for poll")
              return
 
-        await self._ws.send_json(payload)
+        await self._send_json(payload)
 
     async def send_event(self, number: str | None, group_name: str | None, group_id: str | None, name: str, description: str | None = None, location: str | None = None, start_time: str = None, end_time: str | None = None, call_type: str | None = None):
         """Send an event via the bridge."""
@@ -214,7 +229,7 @@ class WhatsAppBridge:
             _LOGGER.error("Neither number, group_name, nor group_id provided for event")
             return
 
-        await self._ws.send_json(payload)
+        await self._send_json(payload)
 
     def _resolve_group_waiters(self, data: dict) -> None:
         """Resolve pending get_groups callers with the bridge's answer."""
@@ -243,7 +258,7 @@ class WhatsAppBridge:
         waiter = self.hass.loop.create_future()
         self._group_waiters.append(waiter)
         try:
-            await self._ws.send_json({"type": "get_groups"})
+            await self._send_json({"type": "get_groups"})
             async with asyncio.timeout(self._groups_timeout):
                 return await waiter
         except TimeoutError as err:
@@ -258,7 +273,7 @@ class WhatsAppBridge:
             _LOGGER.warning("Bridge not connected, cannot set group subject")
             return
 
-        await self._ws.send_json({
+        await self._send_json({
             "type": "set_group_subject",
             "group_id": group_id,
             "subject": subject
@@ -270,7 +285,7 @@ class WhatsAppBridge:
             _LOGGER.warning("Bridge not connected, cannot set group picture")
             return
 
-        await self._ws.send_json({
+        await self._send_json({
             "type": "set_group_picture",
             "group_id": group_id,
             "media": media
