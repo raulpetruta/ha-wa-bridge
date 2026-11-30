@@ -459,7 +459,97 @@ const AUTH_WARNING_INTERVAL_MS = 10000;
 let lastAuthWarningAt = 0;
 let suppressedAuthWarnings = 0;
 
-function warnRejectedClient() {
+function rejectionReason(req) {
+    // Only called for requests that already failed isAuthorizedRequest.
+    return requestToken(req) ? 'invalid_token' : 'missing_token';
+}
+
+const REJECTION_MESSAGES = {
+    missing_token:
+        'Rejected WebSocket client: no API token was sent. If this is Home Assistant, ' +
+        'the WhatsApp Bridge integration is probably older than 3.1.0: update it in HACS, ' +
+        'restart Home Assistant, then enter this add-on\'s API token when prompted under ' +
+        'Settings → Devices & services.',
+    invalid_token:
+        'Rejected WebSocket client: the API token does not match. Open ' +
+        'Settings → Devices & services → WhatsApp Bridge in Home Assistant and use ' +
+        'Reauthenticate (or reload the integration to get the prompt) with the exact ' +
+        'same token as this add-on\'s api_token option.',
+};
+
+function authNotification(reason) {
+    const title = 'WhatsApp Bridge: Home Assistant cannot connect';
+    const messages = {
+        missing_token:
+            'The bridge rejected a connection that sent **no API token**. If this was ' +
+            'Home Assistant, the WhatsApp Bridge integration is probably older than ' +
+            '3.1.0 and cannot send a token.\n\n' +
+            '1. Update the **WhatsApp Bridge** integration in HACS — it updates ' +
+            'separately from the add-on.\n' +
+            '2. Restart Home Assistant.\n' +
+            '3. Open **Settings → Devices & services → WhatsApp Bridge** and enter this ' +
+            'add-on\'s `api_token` when prompted (or use **Reauthenticate**).',
+        invalid_token:
+            'The bridge rejected a connection whose API token does **not** match this ' +
+            'add-on\'s `api_token` option.\n\n' +
+            '1. Open **Settings → Devices & services → WhatsApp Bridge** in Home ' +
+            'Assistant.\n' +
+            '2. Choose **Reauthenticate** — or reload the integration to get the ' +
+            'prompt.\n' +
+            '3. Enter exactly the same token as the add-on\'s `api_token` option.',
+    };
+    return { title, message: messages[reason] || messages.invalid_token };
+}
+
+const AUTH_NOTIFICATION_INTERVAL_MS = 60 * 60 * 1000;
+const lastAuthNotificationAt = {};
+let authNotificationPosted = false;
+let authNotificationWarned = false;
+
+function supervisorService(service, body) {
+    return fetch(`http://supervisor/core/api/services/persistent_notification/${service}`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${process.env.SUPERVISOR_TOKEN}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10000),
+    }).then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res;
+    });
+}
+
+function warnNotificationError(err) {
+    if (authNotificationWarned) return;
+    authNotificationWarned = true;
+    console.warn(`Could not post a Home Assistant persistent notification: ${err && err.message}`);
+}
+
+function notifyRejectedClient(reason) {
+    if (!process.env.SUPERVISOR_TOKEN) return;
+    const now = Date.now();
+    if (now - (lastAuthNotificationAt[reason] || 0) < AUTH_NOTIFICATION_INTERVAL_MS) return;
+    lastAuthNotificationAt[reason] = now;
+    const { title, message } = authNotification(reason);
+    supervisorService('create', {
+        notification_id: 'wa_bridge_api_token',
+        title,
+        message,
+    }).then(() => {
+        authNotificationPosted = true;
+    }).catch(warnNotificationError);
+}
+
+function onAuthenticatedClient() {
+    if (!authNotificationPosted || !process.env.SUPERVISOR_TOKEN) return;
+    authNotificationPosted = false;
+    supervisorService('dismiss', { notification_id: 'wa_bridge_api_token' })
+        .catch(warnNotificationError);
+}
+
+function warnRejectedClient(reason) {
     // Unauthenticated probes are cheap for an attacker, so do not let them
     // flood the add-on log one line per handshake.
     const now = Date.now();
@@ -470,7 +560,8 @@ function warnRejectedClient() {
     const suppressed = suppressedAuthWarnings > 0
         ? ` (${suppressedAuthWarnings} more rejected since the previous log)`
         : '';
-    console.warn(`Rejected WebSocket client: missing or invalid API token.${suppressed}`);
+    const message = REJECTION_MESSAGES[reason] || 'Rejected WebSocket client: missing or invalid API token.';
+    console.warn(`${message}${suppressed}`);
     lastAuthWarningAt = now;
     suppressedAuthWarnings = 0;
 }
@@ -480,10 +571,13 @@ function attachServer() {
         port: PORT,
         verifyClient: (info, cb) => {
             if (isAuthorizedRequest(info && info.req)) {
+                onAuthenticatedClient();
                 cb(true);
                 return;
             }
-            warnRejectedClient();
+            const reason = rejectionReason(info && info.req);
+            warnRejectedClient(reason);
+            notifyRejectedClient(reason);
             cb(false, 401, 'Unauthorized');
         },
     });
@@ -1058,6 +1152,8 @@ module.exports = {
     outgoingContent,
     requestToken,
     isAuthorizedRequest,
+    rejectionReason,
+    authNotification,
     passesIncomingFilters,
     setSocket(next) {
         sock = next;

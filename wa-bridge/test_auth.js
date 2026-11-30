@@ -94,6 +94,26 @@ function testIsAuthorizedRequest() {
     );
 }
 
+function testRejectionReason() {
+    assert.strictEqual(bridge.rejectionReason({ headers: {}, url: '/' }, TOKEN), 'missing_token');
+    assert.strictEqual(
+        bridge.rejectionReason({ headers: { authorization: 'Bearer wrong' }, url: '/' }, TOKEN),
+        'invalid_token',
+    );
+    assert.strictEqual(bridge.rejectionReason({ headers: {}, url: '/?token=' }, TOKEN), 'missing_token');
+}
+
+function testAuthNotification() {
+    for (const reason of ['missing_token', 'invalid_token']) {
+        const { title, message } = bridge.authNotification(reason);
+        assert.ok(typeof title === 'string' && title.length > 0, `${reason}: title must be non-empty`);
+        assert.ok(typeof message === 'string' && message.length > 0, `${reason}: message must be non-empty`);
+        assert.ok(!message.includes(TOKEN), `${reason}: message must not contain a token`);
+    }
+    assert.ok(bridge.authNotification('missing_token').message.includes('HACS'));
+    assert.ok(bridge.authNotification('invalid_token').message.includes('Reauthenticate'));
+}
+
 function waitForExit(child, timeoutMs) {
     if (child.exitCode !== null || child.signalCode !== null) {
         return Promise.resolve({ code: child.exitCode, signal: child.signalCode, timedOut: false });
@@ -119,6 +139,7 @@ async function stopChild(child) {
 function spawnBridge(dataPath, token) {
     const env = { ...process.env, WA_DATA_PATH: dataPath };
     delete env.API_TOKEN;
+    delete env.SUPERVISOR_TOKEN;
     if (token !== undefined) env.API_TOKEN = token;
     const child = spawn(process.execPath, ['index.js'], {
         cwd: __dirname,
@@ -309,6 +330,8 @@ async function main() {
     try {
         testRequestToken();
         testIsAuthorizedRequest();
+        testRejectionReason();
+        testAuthNotification();
         await testMissingTokenRefusesToStart();
         await testLiveAuthentication();
         console.log('auth checks passed');
