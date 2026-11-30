@@ -1,0 +1,208 @@
+"""Setup, service routing, legacy notify service, and event tagging tests."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.wa_bridge.const import (
+    ATTR_CONFIG_ENTRY_ID,
+    ATTR_INSTANCE,
+    CONF_HOST,
+    CONF_TOKEN,
+    DOMAIN,
+    EVENT_MESSAGE_RECEIVED,
+    SERVICE_SEND_MESSAGE,
+)
+from custom_components.wa_bridge.helpers import normalize_host
+
+TOKEN = "0123456789abcdef"
+HOST1 = "ws://localhost:3000"
+HOST2 = "ws://localhost:3001"
+
+
+def _entry(host: str, title: str, unique_id: str | None = None) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title=title,
+        unique_id=unique_id or normalize_host(host),
+        data={CONF_HOST: host, CONF_TOKEN: TOKEN},
+        version=2,
+    )
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_services_route_to_first_bridge_by_default(
+    hass: HomeAssistant, fake_bridges
+):
+    """wa_bridge.send_message without config_entry_id hits the first entry."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    entry2 = _entry(HOST2, "WhatsApp 2")
+    await _setup(hass, entry1)
+    await _setup(hass, entry2)
+    bridge1, bridge2 = fake_bridges
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        {"number": "40741111111", "message": "hello"},
+        blocking=True,
+    )
+    bridge1.send_message.assert_awaited_once()
+    bridge2.send_message.assert_not_awaited()
+
+
+async def test_services_route_to_named_entry(hass: HomeAssistant, fake_bridges):
+    """config_entry_id picks the second bridge."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    entry2 = _entry(HOST2, "WhatsApp 2")
+    await _setup(hass, entry1)
+    await _setup(hass, entry2)
+    bridge1, bridge2 = fake_bridges
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        {
+            "number": "40741111111",
+            "message": "hello",
+            ATTR_CONFIG_ENTRY_ID: entry2.entry_id,
+        },
+        blocking=True,
+    )
+    bridge2.send_message.assert_awaited_once()
+    bridge1.send_message.assert_not_awaited()
+
+
+async def test_service_unknown_entry_id_raises(hass: HomeAssistant, fake_bridges):
+    """An unknown config_entry_id is a ServiceValidationError, not a silent no-op."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry1)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_MESSAGE,
+            {
+                "number": "40741111111",
+                "message": "hello",
+                ATTR_CONFIG_ENTRY_ID: "not-an-entry",
+            },
+            blocking=True,
+        )
+
+
+async def test_service_unloaded_entry_id_raises(hass: HomeAssistant, fake_bridges):
+    """A real but unloaded entry id is rejected with a clear error."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    entry2 = _entry(HOST2, "WhatsApp 2")
+    await _setup(hass, entry1)
+    await _setup(hass, entry2)
+    assert await hass.config_entries.async_unload(entry2.entry_id)
+    await hass.async_block_till_done()
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_MESSAGE,
+            {
+                "number": "40741111111",
+                "message": "hello",
+                ATTR_CONFIG_ENTRY_ID: entry2.entry_id,
+            },
+            blocking=True,
+        )
+
+
+async def test_notify_whatsapp_routing_and_removal(
+    hass: HomeAssistant, fake_bridges
+):
+    """notify.whatsapp honors data.config_entry_id and dies with the last entry."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    entry2 = _entry(HOST2, "WhatsApp 2")
+    await _setup(hass, entry1)
+    await _setup(hass, entry2)
+    bridge1, bridge2 = fake_bridges
+
+    assert hass.services.has_service("notify", "whatsapp")
+
+    await hass.services.async_call(
+        "notify",
+        "whatsapp",
+        {
+            "message": "hi",
+            "data": {"number": "40741111111", ATTR_CONFIG_ENTRY_ID: entry2.entry_id},
+        },
+        blocking=True,
+    )
+    bridge2.send_message.assert_awaited_once()
+    bridge1.send_message.assert_not_awaited()
+
+    await hass.services.async_call(
+        "notify",
+        "whatsapp",
+        {"message": "hi", "data": {"number": "40741111111"}},
+        blocking=True,
+    )
+    bridge1.send_message.assert_awaited_once()
+
+    assert await hass.config_entries.async_unload(entry1.entry_id)
+    await hass.async_block_till_done()
+    assert hass.services.has_service("notify", "whatsapp")
+
+    assert await hass.config_entries.async_unload(entry2.entry_id)
+    await hass.async_block_till_done()
+    assert not hass.services.has_service("notify", "whatsapp")
+
+
+async def test_bridge_events_tagged_with_entry(hass: HomeAssistant, fake_bridges):
+    """Events fired by a bridge carry config_entry_id and instance."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    entry2 = _entry(HOST2, "WhatsApp 2")
+    await _setup(hass, entry1)
+    await _setup(hass, entry2)
+    bridge1, bridge2 = fake_bridges
+
+    events = []
+    hass.bus.async_listen(EVENT_MESSAGE_RECEIVED, lambda event: events.append(event))
+
+    await bridge2.event_callback(
+        {"type": "message", "data": {"from": "40741111111@c.us", "body": "hello"}}
+    )
+    await hass.async_block_till_done()
+
+    assert len(events) == 1
+    assert events[0].data[ATTR_CONFIG_ENTRY_ID] == entry2.entry_id
+    assert events[0].data[ATTR_INSTANCE] == "WhatsApp 2"
+    assert events[0].data["body"] == "hello"
+
+    await bridge1.event_callback(
+        {"type": "message", "data": {"from": "40742222222@c.us", "body": "hi"}}
+    )
+    await hass.async_block_till_done()
+    assert events[1].data[ATTR_CONFIG_ENTRY_ID] == entry1.entry_id
+    assert events[1].data[ATTR_INSTANCE] == "WhatsApp"
+
+
+async def test_devices_align_with_notify_entities(hass: HomeAssistant, fake_bridges):
+    """Setup creates exactly one device per entry, matching notify DeviceInfo."""
+    from homeassistant.helpers import device_registry as dr
+
+    entry1 = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry1)
+
+    registry = dr.async_get(hass)
+    devices = [
+        device
+        for device in registry.devices.values()
+        if entry1.entry_id in device.config_entries
+    ]
+    assert len(devices) == 1
+    assert devices[0].identifiers == {(DOMAIN, entry1.entry_id)}

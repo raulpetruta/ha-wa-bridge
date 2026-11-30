@@ -542,6 +542,92 @@ All options are also available as environment variables. Set `API_TOKEN` in your
 4.  The integration is added immediately. Check your **Home Assistant Notifications** (bell icon) for the QR code.
 5.  **Scan the QR Code** with your WhatsApp mobile app (Linked Devices).
 
+### Running a second WhatsApp number
+
+Each bridge links exactly one WhatsApp account. To use a second number, run a second bridge and add the integration a second time.
+
+#### Option A: Home Assistant OS / Supervised (second add-on)
+
+The add-on can only be installed once per slug, so the repository ships a second add-on that runs the same published image: **WhatsApp Bridge (second number)**. Note: its first install only works once CI has published the `3.2.0` image tag — check that `ghcr.io/raulpetruta/ha-wa-bridge:3.2.0` exists before installing.
+
+**1. Install "WhatsApp Bridge (second number)"** from the same add-on repository. Open its **Configuration** tab, set its own **API token** (a different secret than the first add-on), and if you save received media point **Media Download Path** at a separate folder such as `/media/whatsapp-2`. On the host it is published on port **3001** (the first add-on keeps 3000). Start it and link the second phone via **WhatsApp → Linked devices** as usual.
+
+#### Option B: Docker (Container/Core, or any other host)
+
+**1. Start a second bridge container.** It needs its own host port, its own auth and media folders (never share the session folder between bridges), and its own API token:
+
+```yaml
+services:
+  ha-wa-bridge:
+    image: ghcr.io/raulpetruta/ha-wa-bridge:latest
+    container_name: ha-wa-bridge
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ${CONFIG_DIR}/ha-wa-bridge/.wa_auth:/usr/src/app/.wwebjs_auth
+      - ${MEDIA_DIR}/whatsapp:/media/whatsapp
+    environment:
+      - "API_TOKEN=${API_TOKEN:?set API_TOKEN to a long random secret}"
+      - MEDIA_DOWNLOAD_PATH=/media/whatsapp
+
+  ha-wa-bridge-2:
+    image: ghcr.io/raulpetruta/ha-wa-bridge:latest
+    container_name: ha-wa-bridge-2
+    restart: unless-stopped
+    ports:
+      # Host port 3001 -> the bridge's fixed container port 3000
+      - "3001:3000"
+    volumes:
+      # Separate session and media folders for the second account
+      - ${CONFIG_DIR}/ha-wa-bridge-2/.wa_auth:/usr/src/app/.wwebjs_auth
+      - ${MEDIA_DIR}/whatsapp-2:/media/whatsapp
+    environment:
+      # Use a different secret than the first bridge (openssl rand -hex 32)
+      - "API_TOKEN=${API_TOKEN_2:?set API_TOKEN_2 to a long random secret}"
+      - MEDIA_DOWNLOAD_PATH=/media/whatsapp
+```
+
+All other options (`INCOMING_MESSAGES_MODE`, `ALLOWED_GROUPS`, ...) are set per container, so each number can have its own filters. The port stays `3000` inside the container; only the host port changes.
+
+**2. Add a second integration entry.** Go to **Settings > Devices & Services > Add Integration > WhatsApp Bridge** again. Give it a name (for example `WhatsApp Work`; it defaults to `WhatsApp 2`), enter the second bridge's URL and the second token. For the second add-on, use its hostname from the **Info** tab with the container port **3000**, for example `ws://cf9fc682-ha-wa-bridge-2:3000` (port 3001 only applies when you connect through the host's IP, for example `ws://homeassistant.local:3001`). For Docker it is the container's host and published port, for example `ws://homeassistant.local:3001`. Scan the QR code from the notification titled with that name, using the phone of the second number. Each bridge URL can only be added once.
+
+**3. Choose the bridge in actions.** Every `wa_bridge.*` action accepts an optional `config_entry_id`. In the action editor, pick the bridge from the **Bridge** dropdown; in YAML, use the entry id (pick the bridge in **Developer tools > Actions** and switch to YAML mode to see it). Without `config_entry_id`, the first configured bridge is used, so existing automations keep working.
+
+```yaml
+action: wa_bridge.send_message
+data:
+  config_entry_id: 01JABCDEF0123456789XYZ   # the second bridge
+  number: "40741234567"
+  message: "Sent from my second number"
+```
+
+For `notify.whatsapp`, put it under `data`:
+
+```yaml
+action: notify.whatsapp
+data:
+  message: "Sent from my second number"
+  target: "40741234567"
+  data:
+    config_entry_id: 01JABCDEF0123456789XYZ
+```
+
+Notify entities created from saved targets belong to their bridge, so `notify.send_message` with such an entity always uses the right number.
+
+**4. Tell incoming messages apart.** The `whatsapp_message_received`, `whatsapp_poll_vote_received` and `whatsapp_groups_received` events include `config_entry_id` and `instance` (the entry name). The `wa_bridge` trigger accepts an optional `config_entry_id` to only fire for one bridge, and device triggers only fire for messages received by their own bridge (device):
+
+```yaml
+trigger:
+  - platform: wa_bridge
+    config_entry_id: 01JABCDEF0123456789XYZ
+    contains_text: "status"
+action:
+  - action: notify.persistent_notification
+    data:
+      message: "{{ trigger.event.instance }}: {{ trigger.event.body }}"
+```
+
 ## Credits 
 Powered by [Baileys](https://github.com/WhiskeySockets/Baileys).
 

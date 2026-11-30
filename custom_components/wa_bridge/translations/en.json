@@ -3,12 +3,14 @@
     "step": {
       "user": {
         "title": "Connect to WhatsApp Bridge",
-        "description": "Enter the WebSocket URL of the WhatsApp Bridge and the API token it was started with.",
+        "description": "Enter the WebSocket URL of the WhatsApp Bridge and the API token it was started with. Add the integration again for each additional bridge (WhatsApp number).",
         "data": {
+          "name": "Name",
           "host": "Bridge WebSocket URL",
           "token": "API token"
         },
         "data_description": {
+          "name": "Shown as the entry and device name, and as the instance in events. Useful when you link more than one WhatsApp number.",
           "host": "WebSocket URL of the Node.js bridge, for example ws://localhost:3000.",
           "token": "Shared secret configured for the bridge (api_token add-on option or API_TOKEN environment variable)."
         }
@@ -35,7 +37,7 @@
       "unknown": "Unexpected error occurred. Please check the Home Assistant logs."
     },
     "abort": {
-      "already_configured": "Device is already configured",
+      "already_configured": "A WhatsApp Bridge with this URL is already configured",
       "reauth_successful": "Re-authentication was successful",
       "reauth_failed": "Re-authentication failed because the configuration entry could not be found."
     }
@@ -80,6 +82,202 @@
       "invalid_number": "Enter the phone number with country code, without +.",
       "missing_destination": "Enter a phone number, a group name, or a group ID.",
       "multiple_destinations": "Enter only one destination: phone number, group name, or group ID."
+    }
+  },
+  "services": {
+    "send_message": {
+      "name": "Send message",
+      "description": "Send a WhatsApp message to a specific number, group name, or group ID.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "number": {
+          "name": "Number",
+          "description": "The phone number to send the message to (with country code, e.g., 551199999999). Required if group/group_id is not specified."
+        },
+        "group": {
+          "name": "Group Name",
+          "description": "The exact name of the group to send the message to. Required if number/group_id is not specified."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "The ID of the group to send the message to (e.g., 120363012345678901). More stable than group name. Use the get_groups service to retrieve group IDs."
+        },
+        "message": {
+          "name": "Message",
+          "description": "The content of the message."
+        },
+        "mentions": {
+          "name": "Mentions",
+          "description": "Phone numbers to mention. Country code, no +. @c.us is optional. Each number is appended to the message when it is not already written as @number."
+        },
+        "media_url": {
+          "name": "Media URL",
+          "description": "URL of the media file to send (optional)."
+        },
+        "media_path": {
+          "name": "Media Path",
+          "description": "Local path to the media file to send (optional)."
+        }
+      }
+    },
+    "send_broadcast": {
+      "name": "Send Broadcast",
+      "description": "Send a message to multiple targets (numbers or groups).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "message": {
+          "name": "Message",
+          "description": "The content of the message."
+        },
+        "media_url": {
+          "name": "Media URL",
+          "description": "URL of the media file to send (optional)."
+        },
+        "media_path": {
+          "name": "Media Path",
+          "description": "Local path to the media file to send (optional)."
+        },
+        "targets": {
+          "name": "Targets",
+          "description": "A list of phone numbers or group names."
+        }
+      }
+    },
+    "send_poll": {
+      "name": "Send Poll",
+      "description": "Send a poll to a specific number, group name, or group ID.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "number": {
+          "name": "Number",
+          "description": "The phone number to send the poll to."
+        },
+        "group": {
+          "name": "Group Name",
+          "description": "The exact name of the group to send the poll to."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "The ID of the group to send the poll to (e.g., 120363012345678901). More stable than group name. Use the get_groups service to retrieve group IDs."
+        },
+        "message": {
+          "name": "Poll Question",
+          "description": "The question for the poll."
+        },
+        "options": {
+          "name": "Options",
+          "description": "List of options for the poll."
+        },
+        "allow_multiple_answers": {
+          "name": "Allow Multiple Answers",
+          "description": "Whether to allow multiple answers."
+        }
+      }
+    },
+    "send_event": {
+      "name": "Send Event",
+      "description": "Send a WhatsApp calendar event to a specific number, group name, or group ID.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "number": {
+          "name": "Number",
+          "description": "The phone number to send the event to (with country code, e.g., 551199999999). Required if group/group_id is not specified."
+        },
+        "group": {
+          "name": "Group Name",
+          "description": "The exact name of the group to send the event to. Required if number/group_id is not specified."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "The ID of the group to send the event to (e.g., 120363012345678901). More stable than group name. Use the get_groups service to retrieve group IDs."
+        },
+        "name": {
+          "name": "Event Name",
+          "description": "The name/title of the event."
+        },
+        "description": {
+          "name": "Description",
+          "description": "A description for the event (optional)."
+        },
+        "location": {
+          "name": "Location",
+          "description": "The location of the event (optional)."
+        },
+        "start_time": {
+          "name": "Start Time",
+          "description": "The start time of the event in ISO 8601 format (e.g., 2025-01-15T14:00:00)."
+        },
+        "end_time": {
+          "name": "End Time",
+          "description": "The end time of the event in ISO 8601 format (optional)."
+        },
+        "call_type": {
+          "name": "Call Type",
+          "description": "Type of WhatsApp call link to include. Valid values are video, voice, or none (optional)."
+        }
+      }
+    },
+    "get_groups": {
+      "name": "Get Groups",
+      "description": "Retrieve all WhatsApp groups with their IDs and names. Results are fired as a whatsapp_groups_received event.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        }
+      }
+    },
+    "set_group_subject": {
+      "name": "Set Group Subject",
+      "description": "Update the name (subject) of a WhatsApp group. Requires admin permissions in the group.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "The ID of the group to update (e.g., 120363012345678901). Use the get_groups service to retrieve group IDs."
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "The new name (subject) for the group."
+        }
+      }
+    },
+    "set_group_picture": {
+      "name": "Set Group Picture",
+      "description": "Update the picture of a WhatsApp group. Requires admin permissions in the group.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bridge",
+          "description": "The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "The ID of the group to update (e.g., 120363012345678901). Use the get_groups service to retrieve group IDs."
+        },
+        "media_url": {
+          "name": "Media URL",
+          "description": "URL of the image to set as the group picture."
+        },
+        "media_path": {
+          "name": "Media Path",
+          "description": "Local path to the image to set as the group picture."
+        }
+      }
     }
   }
 }

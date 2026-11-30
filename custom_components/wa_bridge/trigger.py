@@ -4,11 +4,14 @@ from homeassistant.core import HomeAssistant, CALLBACK_TYPE
 from homeassistant.helpers import config_validation as cv, trigger
 from homeassistant.helpers.typing import ConfigType
 
-from .const import EVENT_MESSAGE_RECEIVED
+from .const import ATTR_CONFIG_ENTRY_ID, ATTR_INSTANCE, EVENT_MESSAGE_RECEIVED
 
 TRIGGER_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
     {
         vol.Required(CONF_PLATFORM): "wa_bridge",
+        # Only fire for messages received by this bridge (config entry id).
+        # Omit to react to every bridge, as before.
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Optional("from_number"): cv.string,
         vol.Optional("from_group"): cv.string,
         vol.Optional("from_group_id"): cv.string,
@@ -29,10 +32,14 @@ async def async_attach_trigger(
     from_group_id = config.get("from_group_id")
     contains_text = config.get("contains_text")
     equals_text = config.get("equals_text")
+    config_entry_id = (config.get(ATTR_CONFIG_ENTRY_ID) or "").strip()
 
     async def event_listener(event):
         """Handle the event."""
         data = event.data
+
+        if config_entry_id and data.get(ATTR_CONFIG_ENTRY_ID) != config_entry_id:
+            return
 
         sender = data.get("from")
         body = data.get("body", "")
@@ -105,6 +112,8 @@ async def async_attach_trigger(
                     "from_number": sender,
                     "from_group": chat_name,
                     "from_group_id": group_id,
+                    ATTR_CONFIG_ENTRY_ID: data.get(ATTR_CONFIG_ENTRY_ID),
+                    ATTR_INSTANCE: data.get(ATTR_INSTANCE),
                     "description": (
                         f"WhatsApp message from "
                         f"{chat_name if is_group else sender}"

@@ -7,7 +7,7 @@ import logging
 import asyncio
 import aiohttp
 
-from homeassistant import config_entries
+from homeassistant import config_entries, data_entry_flow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
@@ -17,14 +17,17 @@ from .const import (
     CONF_GROUP,
     CONF_GROUP_ID,
     CONF_HOST,
+    CONF_NAME,
     CONF_NUMBER,
     CONF_TARGET_ID,
     CONF_TARGET_NAME,
     CONF_TARGETS,
     CONF_TOKEN,
     DEFAULT_HOST,
+    DEFAULT_NAME,
     DOMAIN,
 )
+from .helpers import normalize_host
 from .notify_targets import normalize_phone_number, normalize_text, notify_targets
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,16 +73,29 @@ async def _async_verify_connection(
     return None
 
 
-def _connection_schema(host: str) -> vol.Schema:
-    """Build the host + token form shared by user and reauth steps."""
-    return vol.Schema(
-        {
-            vol.Required(CONF_HOST, default=host): str,
-            vol.Required(CONF_TOKEN): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-            ),
-        }
+def _connection_schema(host: str, name: str | None = None) -> vol.Schema:
+    """Build the host + token form shared by user and reauth steps.
+
+    The user step also asks for a name (the entry title); reauth does not.
+    """
+    fields: dict = {}
+    if name is not None:
+        fields[vol.Optional(CONF_NAME, default=name)] = str
+    fields[vol.Required(CONF_HOST, default=host)] = str
+    fields[vol.Required(CONF_TOKEN)] = selector.TextSelector(
+        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
     )
+    return vol.Schema(fields)
+
+
+def _default_title(existing_titles: set[str]) -> str:
+    """Return "WhatsApp" for the first bridge, then "WhatsApp 2", "WhatsApp 3"..."""
+    if DEFAULT_NAME not in existing_titles:
+        return DEFAULT_NAME
+    index = 2
+    while f"{DEFAULT_NAME} {index}" in existing_titles:
+        index += 1
+    return f"{DEFAULT_NAME} {index}"
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -98,17 +114,39 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self):
         self._host = DEFAULT_HOST
         self._token = ""
+        self._name: str | None = None
         self._qr_code = None
         self._status = None
+
+    def _abort_if_host_configured(self, unique_id: str, exclude_entry_id: str | None = None) -> None:
+        """Abort when another entry already points at the same bridge URL.
+
+        Covers entries created before multi-instance support, whose unique_id
+        is still the domain rather than the normalized host.
+        """
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.entry_id == exclude_entry_id:
+                continue
+            if normalize_host(entry.data.get(CONF_HOST)) == unique_id:
+                raise data_entry_flow.AbortFlow("already_configured")
 
     async def async_step_user(self, user_input=None) -> FlowResult:
         """Handle the initial step."""
         errors = {}
+        existing_titles = {entry.title for entry in self._async_current_entries()}
+        if self._name is None:
+            self._name = _default_title(existing_titles)
+
         if user_input is not None:
             self._host = user_input[CONF_HOST].strip()
             self._token = user_input[CONF_TOKEN].strip()
-            await self.async_set_unique_id(DOMAIN)
+            self._name = normalize_text(user_input.get(CONF_NAME)) or _default_title(
+                existing_titles
+            )
+            unique_id = normalize_host(self._host)
+            await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
+            self._abort_if_host_configured(unique_id)
 
             # Verify the bridge accepts the API token before creating the entry.
             error = await _async_verify_connection(self.hass, self._host, self._token)
@@ -116,13 +154,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 return self.async_create_entry(
-                    title="WhatsApp",
+                    title=self._name,
                     data={CONF_HOST: self._host, CONF_TOKEN: self._token},
                 )
 
         return self.async_show_form(
             step_id="user",
-            data_schema=_connection_schema(self._host),
+            data_schema=_connection_schema(self._host, self._name),
             errors=errors,
         )
 
@@ -144,6 +182,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if error:
                 errors["base"] = error
             else:
+                # A changed URL must not collide with another bridge's entry.
+                unique_id = normalize_host(host)
+                self._abort_if_host_configured(unique_id, exclude_entry_id=entry.entry_id)
+                if entry.unique_id != unique_id and not any(
+                    other.unique_id == unique_id
+                    for other in self._async_current_entries()
+                    if other.entry_id != entry.entry_id
+                ):
+                    self.hass.config_entries.async_update_entry(entry, unique_id=unique_id)
                 # Replace host and token, keeping any other entry data intact.
                 return self.async_update_reload_and_abort(
                     entry,

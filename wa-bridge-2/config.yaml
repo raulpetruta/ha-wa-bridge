@@ -1,0 +1,35 @@
+name: "WhatsApp Bridge (second number)"
+version: "3.2.0"
+slug: "ha_wa_bridge_2"
+description: "WhatsApp Web Bridge for Home Assistant — links a second WhatsApp number"
+url: "https://github.com/raulpetruta/ha-wa-bridge"
+image: "ghcr.io/raulpetruta/ha-wa-bridge"
+# The published image is a multi-arch manifest without io.hass.* labels;
+# legacy mode tells the Supervisor to pull it as-is instead of checking labels.
+legacy: true
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+homeassistant_api: true
+map:
+  - type: media
+    read_only: false
+options:
+  detect_own_messages: false
+  incoming_messages_mode: "all"
+  incoming_message_log_level: "FULL"
+  allowed_groups: []
+  allowed_numbers: []
+  media_download_path: ""
+schema:
+  api_token: password(16,)
+  detect_own_messages: bool
+  incoming_messages_mode: "list(all|disabled|groups_only|numbers_only)"
+  incoming_message_log_level: "list(FULL|COMPACT|NONE)"
+  allowed_groups: [str]
+  allowed_numbers: [str]
+  media_download_path: str
+ports:
+  3000/tcp: 3001

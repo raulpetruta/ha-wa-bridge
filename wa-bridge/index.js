@@ -578,8 +578,16 @@ const REJECTION_MESSAGES = {
         'same token as this add-on\'s api_token option.',
 };
 
+// Distinguish notifications when two bridge add-ons run on one Home Assistant.
+const notificationInstance = String(process.env.HOSTNAME || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+const AUTH_NOTIFICATION_ID = notificationInstance
+    ? `wa_bridge_api_token_${notificationInstance}`
+    : 'wa_bridge_api_token';
+
 function authNotification(reason) {
-    const title = 'WhatsApp Bridge: Home Assistant cannot connect';
+    const title = notificationInstance
+        ? `WhatsApp Bridge (${notificationInstance}): Home Assistant cannot connect`
+        : 'WhatsApp Bridge: Home Assistant cannot connect';
     const messages = {
         missing_token:
             'The bridge rejected a connection that sent **no API token**. If this was ' +
@@ -635,7 +643,7 @@ function notifyRejectedClient(reason) {
     lastAuthNotificationAt[reason] = now;
     const { title, message } = authNotification(reason);
     supervisorService('create', {
-        notification_id: 'wa_bridge_api_token',
+        notification_id: AUTH_NOTIFICATION_ID,
         title,
         message,
     }).then(() => {
@@ -646,7 +654,7 @@ function notifyRejectedClient(reason) {
 function onAuthenticatedClient() {
     if (!authNotificationPosted || !process.env.SUPERVISOR_TOKEN) return;
     authNotificationPosted = false;
-    supervisorService('dismiss', { notification_id: 'wa_bridge_api_token' })
+    supervisorService('dismiss', { notification_id: AUTH_NOTIFICATION_ID })
         .catch(warnNotificationError);
 }
 

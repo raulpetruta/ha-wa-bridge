@@ -35,6 +35,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Read add-on version
+        id: version
+        run: |
+          echo "version=$(grep '^version:' wa-bridge/config.yaml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v4
@@ -42,7 +47,11 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest
+            type=raw,value=${{ steps.version.outputs.version }}
             type=sha
+          labels: |
+            io.hass.version=${{ steps.version.outputs.version }}
+            io.hass.type=addon
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v4

@@ -4,6 +4,13 @@ send_message:
   name: Send message
   description: Send a WhatsApp message to a specific number, group name, or group ID.
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     number:
       name: Number
       description: The phone number to send the message to (with country code, e.g., 551199999999). Required if group/group_id is not specified.
@@ -53,6 +60,13 @@ send_broadcast:
   name: Send Broadcast
   description: Send a message to multiple targets (numbers or groups).
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     message:
       name: Message
       description: The content of the message.
@@ -83,6 +97,13 @@ send_poll:
   name: Send Poll
   description: Send a poll to a specific number, group name, or group ID.
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     number:
       name: Number
       description: The phone number to send the poll to.
@@ -126,6 +147,13 @@ send_event:
   name: Send Event
   description: Send a WhatsApp calendar event to a specific number, group name, or group ID.
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     number:
       name: Number
       description: The phone number to send the event to (with country code, e.g., 551199999999). Required if group/group_id is not specified.
@@ -189,12 +217,27 @@ send_event:
 get_groups:
   name: Get Groups
   description: Retrieve all WhatsApp groups with their IDs and names. Results are fired as a whatsapp_groups_received event.
+  fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
 
 
 set_group_subject:
   name: Set Group Subject
   description: Update the name (subject) of a WhatsApp group. Requires admin permissions in the group.
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     group_id:
       name: Group ID
       description: The ID of the group to update (e.g., 120363012345678901). Use the get_groups service to retrieve group IDs.
@@ -213,6 +256,13 @@ set_group_picture:
   name: Set Group Picture
   description: Update the picture of a WhatsApp group. Requires admin permissions in the group.
   fields:
+    config_entry_id:
+      name: Bridge
+      description: The WhatsApp Bridge (config entry) to use. Defaults to the first configured bridge.
+      required: false
+      selector:
+        config_entry:
+          integration: wa_bridge
     group_id:
       name: Group ID
       description: The ID of the group to update (e.g., 120363012345678901). Use the get_groups service to retrieve group IDs.
