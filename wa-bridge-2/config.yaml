@@ -1,5 +1,5 @@
 name: "WhatsApp Bridge (second number)"
-version: "3.5.0"
+version: "3.5.1"
 slug: "ha_wa_bridge_2"
 description: "WhatsApp Web Bridge for Home Assistant — links a second WhatsApp number"
 url: "https://github.com/raulpetruta/ha-wa-bridge"

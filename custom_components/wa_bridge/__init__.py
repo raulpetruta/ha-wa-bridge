@@ -513,6 +513,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                  notification_id = f"whatsapp_qr_{entry.entry_id}"
                  persistent_notification.async_dismiss(hass, notification_id)
 
+        elif msg['type'] == 'command_error':
+            _LOGGER.error(
+                "WhatsApp Bridge (%s) could not run %s: %s",
+                entry.title,
+                msg.get("command"),
+                msg.get("error"),
+            )
+
     entry.async_create_background_task(
         hass,
         bridge.start(bridge_event_callback),

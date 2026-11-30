@@ -555,6 +555,8 @@ function replyNotReady(ws, data) {
         ws.send(JSON.stringify({ type: 'set_group_subject_response', success: false, error: NOT_READY_ERROR }));
     } else if (data.type === 'set_group_picture') {
         ws.send(JSON.stringify({ type: 'set_group_picture_response', success: false, error: NOT_READY_ERROR }));
+    } else if (data.type === 'send_message' || data.type === 'broadcast' || data.type === 'send_poll' || data.type === 'send_event') {
+        ws.send(JSON.stringify({ type: 'command_error', command: data.type, error: NOT_READY_ERROR }));
     }
 }
 
@@ -1203,6 +1205,7 @@ async function handleConnectionUpdate(update) {
             return;
         }
 
+        broadcast({ type: 'status', status: 'disconnected' });
         scheduleReconnect('the connection close');
     }
 }
@@ -1389,6 +1392,7 @@ module.exports = {
     requestToken,
     isAuthorizedRequest,
     rejectionReason,
+    replyNotReady,
     authNotification,
     passesIncomingFilters,
     setSocket(next) {

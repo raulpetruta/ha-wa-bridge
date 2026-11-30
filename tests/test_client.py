@@ -97,6 +97,7 @@ async def test_templated_numbers_are_sent_as_text(hass: HomeAssistant):
     """Ints from templates (#16) go out as strings, so long group ids stay exact."""
     bridge = _bridge(hass)
     bridge._ws = _FakeWS()
+    bridge.whatsapp_status = "ready"
 
     await bridge.send_message(441234567890, "hi")
     await bridge.send_message(None, "hi", group_id=120363430053938209)
@@ -108,3 +109,127 @@ async def test_templated_numbers_are_sent_as_text(hass: HomeAssistant):
     assert sent[1]["group_id"] == "120363430053938209"
     assert sent[2]["mentions"] == ["441234567890"]
     assert sent[3]["targets"] == ["441234567890", "Family"]
+
+
+class _FakeMsg:
+    """A TEXT websocket frame carrying JSON."""
+
+    def __init__(self, data: dict):
+        import json
+
+        import aiohttp
+
+        self.type = aiohttp.WSMsgType.TEXT
+        self.data = json.dumps(data)
+
+
+class _IterWS(_FakeWS):
+    """Fake ws whose async iterator yields queued frames then blocks."""
+
+    def __init__(self):
+        super().__init__()
+        self.frames: asyncio.Queue = asyncio.Queue()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        frame = await self.frames.get()
+        if frame is None:
+            raise StopAsyncIteration
+        return frame
+
+
+class _FakeSession:
+    """Returns a ws_connect async context manager yielding a fixed ws."""
+
+    def __init__(self, ws):
+        self._ws = ws
+
+    def ws_connect(self, host, headers=None):
+        ws = self._ws
+
+        class _CM:
+            async def __aenter__(self):
+                return ws
+
+            async def __aexit__(self, *args):
+                return False
+
+        return _CM()
+
+
+async def test_send_message_requires_connection(hass: HomeAssistant):
+    """send_message raises when the websocket is closed or missing."""
+    bridge = _bridge(hass)
+    with pytest.raises(HomeAssistantError, match="not connected"):
+        await bridge.send_message("4074", "hi")
+    bridge._ws = _FakeWS(closed=True)
+    with pytest.raises(HomeAssistantError, match="not connected"):
+        await bridge.send_message("4074", "hi")
+
+
+async def test_send_message_requires_linked_ready(hass: HomeAssistant):
+    """QR and disconnected statuses raise before anything is sent."""
+    bridge = _bridge(hass)
+    bridge._ws = _FakeWS()
+
+    bridge.whatsapp_status = "qr"
+    with pytest.raises(HomeAssistantError, match="not linked to WhatsApp yet"):
+        await bridge.send_message("4074", "hi")
+
+    bridge.whatsapp_status = "disconnected"
+    with pytest.raises(HomeAssistantError, match="status: disconnected"):
+        await bridge.send_message("4074", "hi")
+
+    assert bridge._ws.sent == []
+
+
+async def test_send_message_ready_sends(hass: HomeAssistant):
+    """A ready bridge sends the payload and keeps it as text types."""
+    bridge = _bridge(hass)
+    bridge._ws = _FakeWS()
+    bridge.whatsapp_status = "ready"
+
+    await bridge.send_message("4074", "hi", group_id="123")
+    assert bridge._ws.sent[-1] == {
+        "type": "send_message",
+        "message": "hi",
+        "number": "4074",
+        "group_id": "123",
+    }
+
+
+async def test_status_frames_update_whatsapp_status(hass: HomeAssistant):
+    """The receive loop tracks status and qr frames on whatsapp_status."""
+    from unittest.mock import patch
+
+    bridge = _bridge(hass)
+    ws = _IterWS()
+    session = _FakeSession(ws)
+
+    with patch(
+        "custom_components.wa_bridge.client.async_get_clientsession",
+        return_value=session,
+    ):
+        task = hass.async_create_task(bridge.start())
+        await asyncio.sleep(0)
+        assert bridge.whatsapp_status is None
+
+        await ws.frames.put(_FakeMsg({"type": "status", "status": "ready"}))
+        await asyncio.sleep(0)
+        assert bridge.whatsapp_status == "ready"
+
+        await ws.frames.put(_FakeMsg({"type": "qr", "data": "QRDATA"}))
+        await asyncio.sleep(0)
+        assert bridge.whatsapp_status == "qr"
+
+        # The loop exits when the ws closes: status resets.
+        await ws.frames.put(None)
+        await asyncio.sleep(0)
+        await bridge.stop()
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass

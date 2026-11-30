@@ -36,7 +36,19 @@ class FakeBridge:
         self.event_callback = None
         self.started = False
         self.stopped = False
-        self.send_message = AsyncMock()
+        self.whatsapp_status = "ready"
+
+        async def _send_message(*args, **kwargs):
+            if self.whatsapp_status not in ("ready", "authenticated"):
+                from homeassistant.exceptions import HomeAssistantError
+
+                raise HomeAssistantError(
+                    "WhatsApp Bridge is not connected to WhatsApp right now "
+                    f"(status: {self.whatsapp_status or 'unknown'}), so the "
+                    "message was not sent."
+                )
+
+        self.send_message = AsyncMock(side_effect=_send_message)
         self.send_broadcast = AsyncMock()
         self.send_poll = AsyncMock()
         self.send_event = AsyncMock()

@@ -29,6 +29,7 @@ class WhatsAppBridge:
         self._ws = None
         self._running = False
         self.connection_status = "disconnected"
+        self.whatsapp_status: str | None = None
         self._group_waiters: list[asyncio.Future] = []
         self._groups_timeout = 30
 
@@ -53,12 +54,17 @@ class WhatsAppBridge:
                     self.host, headers=self._auth_headers
                 ) as ws:
                     self._ws = ws
+                    self.whatsapp_status = None
                     self.connection_status = "connected"
                     _LOGGER.info("Connected to WhatsApp Bridge")
                     
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             data = json.loads(msg.data)
+                            if data.get("type") == "status":
+                                self.whatsapp_status = data.get("status")
+                            elif data.get("type") == "qr":
+                                self.whatsapp_status = "qr"
                             if data.get("type") == "get_groups_response":
                                 # Resolve service callers first; the event
                                 # callback still fires the public event.
@@ -68,6 +74,7 @@ class WhatsAppBridge:
                         elif msg.type == aiohttp.WSMsgType.ERROR:
                             _LOGGER.error("WhatsApp Bridge connection error: %s", ws.exception())
                             break
+                self.whatsapp_status = None
                 self._fail_group_waiters("WhatsApp Bridge is not connected")
             except aiohttp.WSServerHandshakeError as err:
                 if err.status in (401, 403):
@@ -123,9 +130,7 @@ class WhatsAppBridge:
 
     async def send_message(self, number: str | None, message: str, group_name: str | None = None, group_id: str | None = None, media: dict | None = None, mentions: list | None = None):
         """Send a message via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot send message")
-            return
+        self._ensure_ready("message")
 
         payload = {
             "type": "send_message",
@@ -148,16 +153,13 @@ class WhatsAppBridge:
             payload["mentions"] = mentions
 
         if not number and not group_name and not group_id:
-             _LOGGER.error("Neither number, group_name, nor group_id provided")
-             return
+             raise HomeAssistantError("Neither number, group_name, nor group_id provided")
 
         await self._send_json(payload)
 
     async def send_broadcast(self, targets: list[str], message: str, media: dict | None = None):
         """Send a broadcast message via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot send broadcast")
-            return
+        self._ensure_ready("broadcast")
 
         payload = {
             "type": "broadcast",
@@ -172,9 +174,7 @@ class WhatsAppBridge:
 
     async def send_poll(self, number: str | None, group_name: str | None, message: str, options: list[str], allow_multiple_answers: bool, group_id: str | None = None):
         """Send a poll via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot send poll")
-            return
+        self._ensure_ready("poll")
 
         payload = {
             "type": "send_poll",
@@ -193,16 +193,13 @@ class WhatsAppBridge:
             payload["group_id"] = group_id
 
         if not number and not group_name and not group_id:
-             _LOGGER.error("Neither number, group_name, nor group_id provided for poll")
-             return
+             raise HomeAssistantError("Neither number, group_name, nor group_id provided for poll")
 
         await self._send_json(payload)
 
     async def send_event(self, number: str | None, group_name: str | None, group_id: str | None, name: str, description: str | None = None, location: str | None = None, start_time: str = None, end_time: str | None = None, call_type: str | None = None):
         """Send an event via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot send event")
-            return
+        self._ensure_ready("event")
 
         payload = {
             "type": "send_event",
@@ -226,10 +223,28 @@ class WhatsAppBridge:
             payload["call_type"] = call_type
 
         if not number and not group_name and not group_id:
-            _LOGGER.error("Neither number, group_name, nor group_id provided for event")
-            return
+            raise HomeAssistantError("Neither number, group_name, nor group_id provided for event")
 
         await self._send_json(payload)
+
+    def _ensure_ready(self, what: str) -> None:
+        """Raise unless the bridge is up and WhatsApp is linked/ready."""
+        if not self._ws or self._ws.closed:
+            raise HomeAssistantError(
+                f"WhatsApp Bridge is not connected, so the {what} was not sent."
+            )
+        if self.whatsapp_status == "qr":
+            raise HomeAssistantError(
+                f"WhatsApp Bridge is not linked to WhatsApp yet, so the {what} "
+                "was not sent. Scan the QR code from the Home Assistant "
+                "notification."
+            )
+        if self.whatsapp_status not in ("ready", "authenticated"):
+            raise HomeAssistantError(
+                "WhatsApp Bridge is not connected to WhatsApp right now "
+                f"(status: {self.whatsapp_status or 'unknown'}), so the {what} "
+                "was not sent."
+            )
 
     def _resolve_group_waiters(self, data: dict) -> None:
         """Resolve pending get_groups callers with the bridge's answer."""
@@ -269,9 +284,7 @@ class WhatsAppBridge:
 
     async def set_group_subject(self, group_id: str, subject: str):
         """Set a group's subject (name) via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot set group subject")
-            return
+        self._ensure_ready("group subject change")
 
         await self._send_json({
             "type": "set_group_subject",
@@ -281,9 +294,7 @@ class WhatsAppBridge:
 
     async def set_group_picture(self, group_id: str, media: dict):
         """Set a group's picture via the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot set group picture")
-            return
+        self._ensure_ready("group picture change")
 
         await self._send_json({
             "type": "set_group_picture",

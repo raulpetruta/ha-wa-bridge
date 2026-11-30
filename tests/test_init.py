@@ -305,3 +305,20 @@ async def test_media_url_failure_fails_loudly(hass: HomeAssistant, fake_bridges)
             blocking=True,
         )
     bridge.send_message.assert_not_awaited()
+
+
+async def test_send_message_fails_when_bridge_not_ready(hass: HomeAssistant, fake_bridges):
+    """A send while the bridge is down raises HomeAssistantError to the caller."""
+    entry = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry)
+    (bridge,) = fake_bridges
+    bridge.whatsapp_status = "disconnected"
+
+    with pytest.raises(HomeAssistantError, match="not connected to WhatsApp"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_MESSAGE,
+            {"number": "40741111111", "message": "hi"},
+            blocking=True,
+        )
+    bridge.send_message.assert_awaited_once()
