@@ -90,6 +90,23 @@ let getAggregateVotesInPollMessage;
 let generateWAMessageFromContent;
 let Browsers;
 let isLidUser;
+let decryptPollVote;
+let getKeyAuthor;
+let jidNormalizedUser;
+let updateMessageWithPollUpdate;
+
+async function ensureBaileysHelpers() {
+    if (decryptPollVote) return;
+    const baileys = await import('@whiskeysockets/baileys');
+    ({
+        decryptPollVote,
+        getKeyAuthor,
+        jidNormalizedUser,
+        updateMessageWithPollUpdate,
+        getAggregateVotesInPollMessage,
+        isLidUser,
+    } = baileys);
+}
 
 let sock = null;
 let starting = false;
@@ -342,6 +359,90 @@ function rememberPoll(msg) {
         pollMessages.delete(oldest);
     }
     saveStoredPolls();
+}
+
+function findStoredPoll(key) {
+    if (!key?.id) return undefined;
+    const direct = pollMessages.get(pollKey(key));
+    if (direct) return direct;
+    // The remoteJid in a vote's pollCreationMessageKey can be an @lid JID while
+    // we stored the poll under the @s.whatsapp.net JID we sent to, so fall back
+    // to a lookup by message id alone.
+    for (const stored of pollMessages.values()) {
+        if (stored?.key?.id === key.id) return stored;
+    }
+    return undefined;
+}
+
+async function decryptStoredPollVote(msg, stored, me) {
+    await ensureBaileysHelpers();
+    const pollUpdate = unwrapMessage(msg?.message)?.pollUpdateMessage;
+    const voteEnc = pollUpdate?.vote;
+    if (!voteEnc?.encPayload || !voteEnc?.encIv) return null;
+    const content = unwrapMessage(stored?.message);
+    const pollEncKey = stored?.message?.messageContextInfo?.messageSecret
+        || content?.messageContextInfo?.messageSecret
+        || content?.pollCreationMessage?.messageSecret
+        || content?.pollCreationMessageV3?.messageSecret;
+    if (!pollEncKey) {
+        console.error('Cannot decrypt poll vote: the stored poll has no message secret.');
+        return null;
+    }
+    const normalize = (jid) => {
+        if (!jid) return '';
+        try {
+            return jidNormalizedUser(String(jid));
+        } catch {
+            return String(jid);
+        }
+    };
+    const meId = normalize(me?.id);
+    const meLid = normalize(me?.lid);
+    const creationKey = pollUpdate.pollCreationMessageKey || stored?.key || {};
+    const creatorCandidates = [];
+    if (creationKey.fromMe || stored?.key?.fromMe) {
+        creatorCandidates.push(meId, meLid);
+    } else {
+        creatorCandidates.push(getKeyAuthor(creationKey, meId));
+    }
+    for (const value of [
+        creationKey.participantAlt,
+        creationKey.remoteJidAlt,
+        creationKey.participant,
+        creationKey.remoteJid,
+        stored?.key?.participant,
+        stored?.key?.remoteJid,
+    ]) {
+        creatorCandidates.push(normalize(value));
+    }
+    const voterCandidates = [];
+    if (msg?.key?.fromMe) {
+        voterCandidates.push(meId, meLid);
+    }
+    for (const value of [
+        msg?.key?.participantAlt,
+        msg?.key?.remoteJidAlt,
+        msg?.key?.participant,
+        msg?.key?.remoteJid,
+    ]) {
+        voterCandidates.push(normalize(value));
+    }
+    const unique = (list) => [...new Set(list.filter(Boolean))];
+    const pollMsgId = stored?.key?.id || creationKey.id;
+    for (const pollCreatorJid of unique(creatorCandidates)) {
+        for (const voterJid of unique(voterCandidates)) {
+            try {
+                // AES-GCM authentication fails for the wrong JID combination,
+                // so keep trying until one combination decrypts cleanly.
+                const vote = decryptPollVote(voteEnc, { pollCreatorJid, pollMsgId, pollEncKey, voterJid });
+                return { vote, voterJid };
+            } catch {
+                // try the next combination
+            }
+        }
+    }
+    console.error('Could not decrypt poll vote: no JID combination matched.');
+    return null;
 }
 
 function rememberGroup(group) {
@@ -886,6 +987,8 @@ function passesIncomingFilters({ isGroup, chatName, senderJid }) {
 
 async function handleIncomingMessage(msg) {
     if (!msg.message || !msg.key) return;
+    // Poll vote updates are handled separately; never forward them as messages.
+    if (unwrapMessage(msg.message)?.pollUpdateMessage) return;
     rememberPoll(msg);
 
     if (msg.key.fromMe && !detectOwnMessages) return;
@@ -946,6 +1049,30 @@ async function handleIncomingMessage(msg) {
 
     logIncomingData('MESSAGE', payloadData, msg);
     broadcast({ type: 'message', data: payloadData });
+}
+
+async function handlePollUpdate(msg) {
+    const pollUpdate = unwrapMessage(msg?.message)?.pollUpdateMessage;
+    if (!pollUpdate?.pollCreationMessageKey) return;
+    const stored = findStoredPoll(pollUpdate.pollCreationMessageKey);
+    if (!stored) {
+        console.error('Poll vote received for an unknown poll.');
+        return;
+    }
+    const me = { id: sock?.user?.id, lid: sock?.user?.lid };
+    const decrypted = await decryptStoredPollVote(msg, stored, me);
+    if (!decrypted) return;
+    updateMessageWithPollUpdate(stored, {
+        pollUpdateMessageKey: msg.key,
+        vote: decrypted.vote,
+        senderTimestampMs: Number(pollUpdate.senderTimestampMs?.toNumber?.() ?? pollUpdate.senderTimestampMs) || 0,
+    });
+    saveStoredPolls();
+    const votes = getAggregateVotesInPollMessage(
+        { message: stored.message, pollUpdates: stored.pollUpdates },
+        me.id ? jidNormalizedUser(String(me.id)) : undefined,
+    );
+    await emitPollVotes(stored.key, votes);
 }
 
 async function emitPollVotes(key, votes) {
@@ -1054,6 +1181,7 @@ async function startSocket() {
             syncFullHistory: false,
             markOnlineOnConnect: false,
             generateHighQualityLinkPreview: false,
+            getMessage: async (key) => findStoredPoll(key)?.message,
         });
         sock = socket;
         socket.ev.on('creds.update', saveCreds);
@@ -1068,6 +1196,10 @@ async function startSocket() {
                 if (type !== 'notify') return;
                 for (const msg of messages) {
                     try {
+                        if (unwrapMessage(msg.message)?.pollUpdateMessage) {
+                            await handlePollUpdate(msg);
+                            continue;
+                        }
                         await handleIncomingMessage(msg);
                     } catch (err) {
                         console.error('Error handling incoming message:', err);
@@ -1077,7 +1209,7 @@ async function startSocket() {
             socket.ev.on('messages.update', async (updates) => {
                 for (const { key, update } of updates) {
                     if (!update?.pollUpdates || !key) continue;
-                    const stored = pollMessages.get(pollKey(key));
+                    const stored = findStoredPoll(key);
                     if (!stored) {
                         console.error('Poll vote received for an unknown poll.');
                         continue;
@@ -1112,6 +1244,10 @@ async function startClient() {
             generateWAMessageFromContent,
             Browsers,
             isLidUser,
+            decryptPollVote,
+            getKeyAuthor,
+            jidNormalizedUser,
+            updateMessageWithPollUpdate,
         } = baileys);
         loadStoredPolls();
         await new Promise(resolve => setTimeout(resolve, 2000));
@@ -1147,6 +1283,10 @@ module.exports = {
     rememberPoll,
     loadStoredPolls,
     pollMessages,
+    findStoredPoll,
+    decryptStoredPollVote,
+    handlePollUpdate,
+    handleIncomingMessage,
     phoneFromJid,
     withMentions,
     outgoingContent,
@@ -1157,5 +1297,8 @@ module.exports = {
     passesIncomingFilters,
     setSocket(next) {
         sock = next;
+    },
+    setWss(next) {
+        wss = next;
     },
 };

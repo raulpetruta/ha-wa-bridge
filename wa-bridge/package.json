@@ -1,11 +1,11 @@
 {
   "name": "ha-wa-bridge",
-  "version": "3.1.2",
+  "version": "3.1.3",
   "description": "",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test_filters.js && node test_mentions.js && node test_hardening.js && node test_auth.js"
+    "test": "node test_filters.js && node test_mentions.js && node test_hardening.js && node test_poll_votes.js && node test_auth.js"
   },
   "keywords": [],
   "author": "",
