@@ -162,6 +162,29 @@ async def test_notify_whatsapp_routing_and_removal(
     assert not hass.services.has_service("notify", "whatsapp")
 
 
+async def test_get_groups_returns_response(hass: HomeAssistant, fake_bridges):
+    """wa_bridge.get_groups returns the group list as a service response."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry1)
+
+    result = await hass.services.async_call(
+        DOMAIN, "get_groups", {}, blocking=True, return_response=True
+    )
+    assert result == {
+        "groups": [{"id": "120363012345678901@g.us", "name": "Family Group"}]
+    }
+
+
+async def test_get_groups_without_response_request(hass: HomeAssistant, fake_bridges):
+    """Calling get_groups without return_response still works."""
+    entry1 = _entry(HOST1, "WhatsApp")
+    await _setup(hass, entry1)
+    bridge = fake_bridges[0]
+
+    await hass.services.async_call(DOMAIN, "get_groups", {}, blocking=True)
+    bridge.get_groups.assert_awaited_once()
+
+
 async def test_bridge_events_tagged_with_entry(hass: HomeAssistant, fake_bridges):
     """Events fired by a bridge carry config_entry_id and instance."""
     entry1 = _entry(HOST1, "WhatsApp")

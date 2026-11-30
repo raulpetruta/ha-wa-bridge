@@ -16,7 +16,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -221,7 +221,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
         await bridge.send_event(number, group, group_id, name, description, location, start_time, end_time, call_type)
 
     async def handle_get_groups(call: ServiceCall):
-        await bridge_for(call).get_groups()
+        groups = await bridge_for(call).get_groups()
+        return {
+            "groups": [
+                {"id": group.get("id"), "name": group.get("name")}
+                for group in groups or []
+            ]
+        }
 
     async def handle_set_group_subject(call: ServiceCall):
         bridge = bridge_for(call)
@@ -256,11 +262,19 @@ def _async_register_services(hass: HomeAssistant) -> None:
         (SERVICE_SEND_BROADCAST, handle_send_broadcast),
         (SERVICE_SEND_POLL, handle_send_poll),
         (SERVICE_SEND_EVENT, handle_send_event),
-        (SERVICE_GET_GROUPS, handle_get_groups),
         (SERVICE_SET_GROUP_SUBJECT, handle_set_group_subject),
         (SERVICE_SET_GROUP_PICTURE, handle_set_group_picture),
     ):
         hass.services.async_register(DOMAIN, name, handler)
+
+    # get_groups also returns its result so the response is visible in
+    # Developer tools and usable as a response_variable in scripts.
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_GROUPS,
+        handle_get_groups,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 def _async_register_notify_service(hass: HomeAssistant) -> None:

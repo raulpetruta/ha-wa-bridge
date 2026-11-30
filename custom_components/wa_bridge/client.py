@@ -6,6 +6,7 @@ from collections.abc import Callable
 import aiohttp
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +29,8 @@ class WhatsAppBridge:
         self._ws = None
         self._running = False
         self.connection_status = "disconnected"
+        self._group_waiters: list[asyncio.Future] = []
+        self._groups_timeout = 30
 
     @property
     def _auth_headers(self) -> dict[str, str]:
@@ -56,11 +59,16 @@ class WhatsAppBridge:
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             data = json.loads(msg.data)
+                            if data.get("type") == "get_groups_response":
+                                # Resolve service callers first; the event
+                                # callback still fires the public event.
+                                self._resolve_group_waiters(data)
                             if event_callback:
                                 await event_callback(data)
                         elif msg.type == aiohttp.WSMsgType.ERROR:
                             _LOGGER.error("WhatsApp Bridge connection error: %s", ws.exception())
                             break
+                self._fail_group_waiters("WhatsApp Bridge is not connected")
             except aiohttp.WSServerHandshakeError as err:
                 if err.status in (401, 403):
                     # Bad shared secret: retrying will never succeed. Stop and
@@ -94,6 +102,7 @@ class WhatsAppBridge:
 
     async def stop(self):
         self._running = False
+        self._fail_group_waiters("WhatsApp Bridge is not connected")
         if self._ws:
             await self._ws.close()
 
@@ -207,13 +216,41 @@ class WhatsAppBridge:
 
         await self._ws.send_json(payload)
 
-    async def get_groups(self):
-        """Request the list of groups from the bridge."""
-        if not self._ws or self._ws.closed:
-            _LOGGER.warning("Bridge not connected, cannot get groups")
-            return
+    def _resolve_group_waiters(self, data: dict) -> None:
+        """Resolve pending get_groups callers with the bridge's answer."""
+        error = data.get("error")
+        for waiter in self._group_waiters:
+            if waiter.done():
+                continue
+            if error:
+                waiter.set_exception(HomeAssistantError(f"WhatsApp Bridge error: {error}"))
+            else:
+                waiter.set_result(data.get("data") or [])
+        self._group_waiters.clear()
 
-        await self._ws.send_json({"type": "get_groups"})
+    def _fail_group_waiters(self, message: str) -> None:
+        """Fail pending get_groups callers when the connection is gone."""
+        for waiter in self._group_waiters:
+            if not waiter.done():
+                waiter.set_exception(HomeAssistantError(message))
+        self._group_waiters.clear()
+
+    async def get_groups(self):
+        """Return the list of groups known to the bridge."""
+        if not self._ws or self._ws.closed:
+            raise HomeAssistantError("WhatsApp Bridge is not connected")
+
+        waiter = self.hass.loop.create_future()
+        self._group_waiters.append(waiter)
+        try:
+            await self._ws.send_json({"type": "get_groups"})
+            async with asyncio.timeout(self._groups_timeout):
+                return await waiter
+        except TimeoutError as err:
+            raise HomeAssistantError("Timed out waiting for the group list") from err
+        finally:
+            if waiter in self._group_waiters:
+                self._group_waiters.remove(waiter)
 
     async def set_group_subject(self, group_id: str, subject: str):
         """Set a group's subject (name) via the bridge."""

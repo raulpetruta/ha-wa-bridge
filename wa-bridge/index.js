@@ -80,7 +80,7 @@ const MEDIA_EXTENSIONS = {
     'application/pdf': '.pdf',
 };
 
-const logger = pino({ level: 'silent' });
+const logger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' });
 
 let makeWASocket;
 let useMultiFileAuthState;
@@ -90,6 +90,8 @@ let getAggregateVotesInPollMessage;
 let generateWAMessageFromContent;
 let Browsers;
 let isLidUser;
+let fetchLatestWaWebVersion;
+let waVersion;
 let decryptPollVote;
 let getKeyAuthor;
 let jidNormalizedUser;
@@ -494,7 +496,7 @@ async function chatDisplayName(jid) {
     return groupName(jid);
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const BEARER_PATTERN = /^Bearer\s+(.+)$/i;
 
@@ -753,9 +755,16 @@ wss.on('connection', (ws) => {
 
 async function resolveChatId(number, group_name, group_id) {
     if (group_id) {
-        const chatId = toGroupJid(group_id);
-        console.log(`Using group ID directly: ${chatId}`);
-        return chatId;
+        const bare = String(group_id).replace(/@g\.us$/, '');
+        if (/^[\d-]+$/.test(bare)) {
+            const chatId = toGroupJid(group_id);
+            console.log(`Using group ID directly: ${chatId}`);
+            return chatId;
+        }
+        // A group name in the id field: look it up as a name instead of
+        // silently sending to a non-existent JID.
+        console.log(`group_id "${group_id}" is not a group ID, looking it up as a group name`);
+        group_name = group_id;
     }
 
     if (group_name) {
@@ -769,6 +778,7 @@ async function resolveChatId(number, group_name, group_id) {
                 console.log(`Found group '${group.subject}' with ID: ${group.id}`);
                 return group.id;
             }
+            console.log(`Group "${group_name}" not found. Run wa_bridge.get_groups to see the exact names.`);
         } catch (err) {
             console.error('Error fetching chats:', err);
         }
@@ -1177,12 +1187,31 @@ async function handleConnectionUpdate(update) {
     }
 }
 
+async function resolveWaVersion() {
+    // The WhatsApp Web version baked into Baileys goes stale, and WhatsApp
+    // then refuses to link the device ("Can't link new devices right now").
+    if (waVersion || !fetchLatestWaWebVersion) return;
+    try {
+        const latest = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) });
+        if (latest?.isLatest && Array.isArray(latest.version)) {
+            waVersion = latest.version;
+            console.log(`Using WhatsApp Web version ${waVersion.join('.')}`);
+            return;
+        }
+        console.warn('Could not get the current WhatsApp Web version, using the built-in one.');
+    } catch (err) {
+        console.warn(`Could not get the current WhatsApp Web version, using the built-in one: ${err && err.message}`);
+    }
+}
+
 async function startSocket() {
     if (starting) return;
     starting = true;
     try {
         const { state, saveCreds } = await useMultiFileAuthState(authPath);
+        await resolveWaVersion();
         const socket = makeWASocket({
+            ...(waVersion ? { version: waVersion } : {}),
             auth: state,
             logger,
             printQRInTerminal: false,
@@ -1253,6 +1282,7 @@ async function startClient() {
             generateWAMessageFromContent,
             Browsers,
             isLidUser,
+            fetchLatestWaWebVersion,
             decryptPollVote,
             getKeyAuthor,
             jidNormalizedUser,
@@ -1286,6 +1316,7 @@ module.exports = {
     toLegacyJid,
     toPhoneJid,
     toGroupJid,
+    resolveChatId,
     isGroupChat,
     isLoggedOut,
     senderPhoneJid,

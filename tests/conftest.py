@@ -40,7 +40,9 @@ class FakeBridge:
         self.send_broadcast = AsyncMock()
         self.send_poll = AsyncMock()
         self.send_event = AsyncMock()
-        self.get_groups = AsyncMock()
+        self.get_groups = AsyncMock(
+            return_value=[{"id": "120363012345678901@g.us", "name": "Family Group"}]
+        )
         self.set_group_subject = AsyncMock()
         self.set_group_picture = AsyncMock()
 

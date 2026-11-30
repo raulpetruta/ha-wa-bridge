@@ -62,7 +62,7 @@ data:
 ```
 
 ### Sending to a Group by ID
-You can send messages to a group using its stable ID. This is recommended for automations since the ID doesn't change when the group is renamed. Use the `wa_bridge.get_groups` service to find group IDs; or check the add on logs while sending / receiving a message for a group to get the ID
+You can send messages to a group using its stable ID. This is recommended for automations since the ID doesn't change when the group is renamed. Use the `wa_bridge.get_groups` service to find group IDs; or check the add on logs while sending / receiving a message for a group to get the ID. If you put a group *name* in `group_id` by mistake, the bridge looks it up as a name instead of failing silently.
 
 ```yaml
 service: wa_bridge.send_message
@@ -126,13 +126,14 @@ data:
 `wa_bridge.send_message` is unchanged.
 
 ### Retrieving Group IDs
-Use the `wa_bridge.get_groups` service to retrieve all your WhatsApp groups with their IDs. The results are fired as a `whatsapp_groups_received` event.
+Use the `wa_bridge.get_groups` service to retrieve all your WhatsApp groups with their IDs. Run it in **Developer tools > Actions** to see the list directly in the response panel, or capture it in a script with a response variable:
 
 ```yaml
 service: wa_bridge.get_groups
+response_variable: groups
 ```
 
-You can listen for the result with an automation:
+The results are also fired as a `whatsapp_groups_received` event, so you can listen for them with an automation instead:
 
 ```yaml
 trigger:
