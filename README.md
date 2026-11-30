@@ -346,7 +346,23 @@ action:
 
 ## Installation
 
-### 1. Run the Bridge
+You need two pieces: the integration (installed from the Home Assistant Marketplace) and the bridge it talks to.
+
+### 1. Install the Integration
+
+#### Option A: Home Assistant Marketplace (Recommended)
+1.  Open **Settings > Marketplace**, search for **WhatsApp Integration** and click **Download** (Home Assistant 2026.11 or newer).
+2.  Restart Home Assistant.
+
+On older Home Assistant versions, install [HACS](https://hacs.xyz/), search for **WhatsApp Integration** under HACS > Integrations, click **Download** and restart.
+
+> The Marketplace installs only the integration. It does nothing until the bridge from step 2 is running.
+
+#### Option B: Manual Installation
+1.  Copy the `custom_components/wa_bridge` folder to your Home Assistant `config/custom_components/` directory.
+2.  Restart Home Assistant.
+
+### 2. Run the Bridge
 
 #### Option A: Home Assistant Add-on (Recommended for HA OS)
 1.  Go to **Settings > Add-ons > Add-on Store**.
@@ -411,19 +427,6 @@ Then run:
 docker-compose up -d
 ```
 
-### 2. Install the Integration
-
-#### Option A: Marketplace / HACS (Recommended)
-1.  **Home Assistant 2026.11+**: open **Settings > Marketplace**, search for **WhatsApp Integration** and click **Download**.
-2.  **Older versions**: make sure [HACS](https://hacs.xyz/) is installed, then search for **WhatsApp Integration** under HACS > Integrations and click **Download**. If it is not listed yet, add `https://github.com/raulpetruta/ha-wa-bridge` as a custom repository of type **Integration**.
-3.  Restart Home Assistant.
-
-> The Marketplace and HACS install only the integration. The bridge (step 1) is a separate service that you run yourself, and the integration does nothing without it.
-
-#### Option B: Manual Installation
-1.  Copy the `custom_components/wa_bridge` folder to your Home Assistant `config/custom_components/` directory.
-2.  Restart Home Assistant.
-
 ### Upgrading from 2.x
 
 Version 3.0.0 renames the integration domain from `whatsapp` to `wa_bridge`, because `whatsapp` is already used by another integration in the HACS catalog. This is a breaking change:
@@ -444,7 +447,7 @@ Version 3.1.0 made the bridge API token mandatory and changed the recommended lo
 
 1. Generate a token with at least 16 characters: `openssl rand -hex 32`.
 2. Add the token to the bridge: Add-on users open the **Configuration** tab and set **API token**, then save and restart the add-on. Docker users set `API_TOKEN=<token>` in the container environment and restart it.
-3. Update the integration: the **WhatsApp Bridge integration in HACS must be updated first** — the add-on and the integration update independently, and integrations older than 3.1.0 cannot send a token at all. Then Home Assistant shows a **Reauthenticate** prompt for the existing entry. Enter the same token (the bridge URL is pre-filled) and submit. Reauthentication keeps your saved notify targets. If no prompt appears, reload the integration or restart Home Assistant. Removing and re-adding the integration also works, but it deletes the saved notify targets, so recreate them afterwards.
+3. Update the integration: the **WhatsApp Integration must be updated first** (in the Marketplace, or HACS on older Home Assistant) — the add-on and the integration update independently, and integrations older than 3.1.0 cannot send a token at all. Then Home Assistant shows a **Reauthenticate** prompt for the existing entry. Enter the same token (the bridge URL is pre-filled) and submit. Reauthentication keeps your saved notify targets. If no prompt appears, reload the integration or restart Home Assistant. Removing and re-adding the integration also works, but it deletes the saved notify targets, so recreate them afterwards.
 4. If `media_download_path` points under `/config/www`, move the files to `/media/whatsapp` (mount that folder for Docker), remove the old folder, then update the option and restart the bridge. Do not leave private files under `/config/www`: they remain readable at `/local/` until they are moved or deleted. As of 3.1.1 the add-on only mounts `/media`, so it can no longer write to `/config`.
 5. If the bridge logs that it is refusing to start without an API token, the option is still empty — set it before starting the container.
 
@@ -456,7 +459,7 @@ From 3.1.2, the add-on also raises a **Home Assistant notification** when it rej
 
 The token must exist in **both** places: the add-on's **Configuration** tab *and* the integration entry. If the add-on log shows `Rejected WebSocket client` warnings, work through this list:
 
-- **The integration is out of date.** Integrations older than 3.1.0 cannot send a token, so the bridge rejects them no matter what the add-on option says. Update **WhatsApp Bridge** in HACS — it updates separately from the add-on — then restart Home Assistant and enter the token when prompted.
+- **The integration is out of date.** Integrations older than 3.1.0 cannot send a token, so the bridge rejects them no matter what the add-on option says. Update **WhatsApp Integration** in the Marketplace (or HACS) — it updates separately from the add-on — then restart Home Assistant and enter the token when prompted.
 - **The token doesn't match.** Open **Settings → Devices & services → WhatsApp Bridge** and use **Reauthenticate** with exactly the same value as the add-on's `api_token` option. The prompt may appear as a repair card on the integration page, not necessarily under the notification bell. If there is no card, use **⋮ → Reload** on the integration or restart Home Assistant to trigger it.
 - **Last resort:** remove and re-add the integration. This works, but it deletes the saved notify targets — recreate them afterwards.
 - Check the add-on log for the rejection messages — they say whether a token was missing or wrong. If the bridge itself shows a QR code, re-link WhatsApp under **WhatsApp → Linked devices** on your phone. The phone's WhatsApp app needs no other changes.
