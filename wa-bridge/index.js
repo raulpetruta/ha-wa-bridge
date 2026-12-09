@@ -574,8 +574,9 @@ const REJECTION_MESSAGES = {
         'Rejected WebSocket client: no API token was sent. If this is Home Assistant, ' +
         'the integration is probably older than 3.1.0. If Settings → Devices & services ' +
         'shows the old "WhatsApp Integration" (2.x), delete that entry and its ' +
-        'custom_components/whatsapp folder, install "WhatsApp Bridge" from the ' +
-        'Marketplace/HACS, restart, and add it with this add-on\'s API token. Otherwise ' +
+        'custom_components/whatsapp folder by hand (not via the Marketplace, which would ' +
+        'remove WhatsApp Bridge too), restart, and add "WhatsApp Bridge" with this ' +
+        'add-on\'s API token. Otherwise ' +
         'update WhatsApp Bridge, restart Home Assistant, and enter the token when prompted.',
     invalid_token:
         'Rejected WebSocket client: the API token does not match. Open ' +
@@ -602,9 +603,10 @@ function authNotification(reason) {
             '**If Settings → Devices & services shows "WhatsApp Integration" (2.x):** ' +
             'that is the old integration and it can\'t be updated in place.\n' +
             '1. Delete the **WhatsApp Integration** entry, and delete the ' +
-            '`custom_components/whatsapp` folder (or remove it in HACS).\n' +
-            '2. Install **WhatsApp Bridge** from the Marketplace/HACS and restart Home ' +
-            'Assistant.\n' +
+            '`custom_components/whatsapp` folder (File editor or Samba). Don\'t ' +
+            'uninstall it in the Marketplace, that removes WhatsApp Bridge too.\n' +
+            '2. Make sure **WhatsApp Bridge** is installed from the Marketplace/HACS, ' +
+            'and restart Home Assistant.\n' +
             '3. **Add Integration → WhatsApp Bridge**, enter the bridge URL and this ' +
             'add-on\'s `api_token`.\n' +
             '4. Change `whatsapp.*` actions and `platform: whatsapp` triggers to `wa_bridge`.\n\n' +
