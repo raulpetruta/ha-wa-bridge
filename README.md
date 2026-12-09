@@ -470,9 +470,11 @@ docker-compose up -d
 
 Version 3.0.0 renames the integration domain from `whatsapp` to `wa_bridge`, because `whatsapp` is already used by another integration in the HACS catalog. This is a breaking change:
 
-1. Remove the old **WhatsApp Integration** entry under **Settings → Devices & services**.
-2. Delete the `custom_components/whatsapp` folder from your Home Assistant config folder (for example with the File editor or Samba app), then restart. The Marketplace/HACS does not remove it for you. Don't uninstall the repository in the Marketplace to get rid of it: the old and new versions are the same repository there, so that removes **WhatsApp Bridge** (`custom_components/wa_bridge`) instead.
-3. Add **WhatsApp Bridge** again with the same bridge WebSocket URL and the API token configured in the bridge. The bridge add-on or container stays linked to your WhatsApp account.
+1. Remove the old **WhatsApp Integration** entry under **Settings → Devices & services**. The Marketplace won't uninstall it while it's still set up.
+2. Get rid of the old code. Which way depends on what you see:
+   - **The Marketplace update fails** with "changed its domain from whatsapp to wa_bridge, uninstall it and install it again": do exactly that. In **Settings → Marketplace**, uninstall it, restart Home Assistant, then install **WhatsApp Bridge** again. Uninstalling removes the old `custom_components/whatsapp` folder, and the reinstall puts 3.x in `custom_components/wa_bridge`.
+   - **Both "WhatsApp Integration" and "WhatsApp Bridge" are listed** (the update already went through, for example in HACS before 2026.11): delete the `custom_components/whatsapp` folder by hand (File editor, Samba or SSH app), then restart. The Marketplace only tracks the new `wa_bridge` folder, so uninstalling there won't remove the old one.
+3. Add **WhatsApp Bridge** under **Settings → Devices & services → Add Integration**, with the same bridge WebSocket URL and the API token configured in the bridge. The bridge add-on or container stays linked to your WhatsApp account.
 4. Update your automations and scripts:
    - Services: `whatsapp.send_message` (and the other `whatsapp.*` services) become `wa_bridge.*`.
    - Triggers: `platform: whatsapp` becomes `platform: wa_bridge`, and device triggers need to be picked again.
