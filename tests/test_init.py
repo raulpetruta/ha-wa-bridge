@@ -252,6 +252,49 @@ async def test_disallowed_media_path_fails_loudly(hass: HomeAssistant, fake_brid
     bridge.send_message.assert_not_awaited()
 
 
+@pytest.mark.parametrize("source", [None, "media_url", "media_path"])
+@pytest.mark.parametrize("expiration", [86400, "604800", 7776000])
+async def test_message_expiration(hass, fake_bridges, tmp_path, source, expiration):
+    from unittest.mock import AsyncMock, patch
+
+    await _setup(hass, _entry(HOST1, "WhatsApp"))
+    data = {"number": "4074", "message": "chart", "expiration": expiration}
+    session = MagicMock()
+    if source == "media_url":
+        data[source] = "https://example.org/chart.png"
+        response = MagicMock()
+        response.headers = {"Content-Type": "image/png"}
+        response.read = AsyncMock(return_value=b"x")
+        session.get.return_value.__aenter__.return_value = response
+    elif source == "media_path":
+        chart = tmp_path / "chart.png"
+        chart.write_bytes(b"x")
+        hass.config.allowlist_external_dirs.add(str(tmp_path))
+        data[source] = str(chart)
+    with patch("custom_components.wa_bridge.async_get_clientsession", return_value=session):
+        await hass.services.async_call(DOMAIN, SERVICE_SEND_MESSAGE, data, blocking=True)
+    call = fake_bridges[0].send_message.await_args
+    assert call.kwargs["expiration"] == int(expiration)
+    assert call.args[1] == "chart"
+    if source:
+        assert call.args[4]["mimetype"] == "image/png"
+        assert call.args[4]["data"] == "eA=="
+    else:
+        assert call.args[4] is None
+
+
+@pytest.mark.parametrize("value", [None, True, 0, -1, 86400.5, "24h", [], {}])
+async def test_invalid_expiration(hass, fake_bridges, value):
+    await _setup(hass, _entry(HOST1, "WhatsApp"))
+    with pytest.raises(ServiceValidationError, match="expiration"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_SEND_MESSAGE,
+            {"number": "4074", "message": "test", "expiration": value},
+            blocking=True,
+        )
+    fake_bridges[0].send_message.assert_not_awaited()
+
+
 async def test_gif_playback_reaches_bridge(
     hass: HomeAssistant, fake_bridges, tmp_path
 ):

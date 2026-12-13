@@ -734,8 +734,7 @@ wss.on('connection', (ws) => {
             }
 
             if (data.type === 'send_message') {
-                const { number, message: text, group_name, group_id, media, mentions } = data;
-                await handleSendMessage(number, text, group_name, group_id, media, mentions);
+                await handleSendMessage(data);
             } else if (data.type === 'send_poll') {
                 const { number, group_name, group_id, message: pollQuestion, options, allow_multiple_answers } = data;
                 await handleSendPoll(number, group_name, group_id, pollQuestion, options, allow_multiple_answers);
@@ -744,7 +743,7 @@ wss.on('connection', (ws) => {
                 if (Array.isArray(targets) && targets.length > 0) {
                     console.log(`Broadcasting message to ${targets.length} targets.`);
                     for (const target of targets) {
-                        await handleSendMessage(target, text, target, null, media);
+                        await handleSendMessage({ number: target, message: text, group_name: target, media });
                     }
                 } else {
                     console.error('No targets provided for broadcast.');
@@ -885,12 +884,20 @@ function outgoingContent(text, media, rawMentions) {
     };
 }
 
-async function handleSendMessage(number, text, group_name, group_id, media, mentions) {
+async function handleSendMessage({ number, message: text, group_name, group_id, media, mentions, expiration }) {
+    if (expiration !== undefined && ![86400, 604800, 7776000].includes(expiration)) {
+        throw new Error('Invalid expiration: expected 86400, 604800 or 7776000 seconds');
+    }
     const chatId = await resolveChatId(number, group_name, group_id);
 
     if (chatId) {
         try {
-            await sock.sendMessage(chatId, outgoingContent(text, media, mentions));
+            const content = outgoingContent(text, media, mentions);
+            if (expiration === undefined) {
+                await sock.sendMessage(chatId, content);
+            } else {
+                await sock.sendMessage(chatId, content, { ephemeralExpiration: expiration });
+            }
             console.log(`Sent ${media ? 'media ' : ''}message to ${chatId}: ${text || '(no caption)'}`);
         } catch (sendErr) {
             console.error(`Failed to send message to ${chatId}:`, sendErr);
@@ -1402,6 +1409,7 @@ module.exports = {
     phoneFromJid,
     withMentions,
     outgoingContent,
+    handleSendMessage,
     requestToken,
     isAuthorizedRequest,
     rejectionReason,

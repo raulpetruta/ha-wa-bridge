@@ -200,6 +200,19 @@ async def test_send_message_ready_sends(hass: HomeAssistant):
     }
 
 
+@pytest.mark.parametrize("expiration", [86400, 604800, 7776000])
+@pytest.mark.parametrize("media", [None, {"mimetype": "image/png", "data": "eA=="}])
+async def test_message_expiration(hass: HomeAssistant, expiration, media):
+    bridge = _bridge(hass)
+    bridge._ws = _FakeWS()
+    bridge.whatsapp_status = "ready"
+    await bridge.send_message("4074", "chart", media=media, expiration=expiration)
+    payload = bridge._ws.sent[-1]
+    assert payload["expiration"] == expiration
+    assert payload["message"] == "chart"
+    assert payload.get("media") == media
+
+
 async def test_status_frames_update_whatsapp_status(hass: HomeAssistant):
     """The receive loop tracks status and qr frames on whatsapp_status."""
     from unittest.mock import patch

@@ -44,4 +44,40 @@ content = bridge.outgoingContent('', media('application/pdf', { filename: 'doc.p
 assert.ok(content.document);
 assert.strictEqual(content.fileName, 'doc.pdf');
 
-console.log('media content checks passed');
+async function testExpiration() {
+    const { generateWAMessage, generateWAMessageFromContent, proto } =
+        await import('@whiskeysockets/baileys');
+    const calls = [];
+    bridge.setSocket({ sendMessage: async (...args) => calls.push(args) });
+    const data = { number: '31612345678', message: 'chart' };
+    for (const attachment of [undefined, media('image/png')]) {
+        const request = { ...data, media: attachment };
+        await bridge.handleSendMessage(request);
+        const legacy = calls.pop();
+        assert.strictEqual(legacy.length, 2);
+        for (const expiration of [86400, 604800, 7776000]) {
+            await bridge.handleSendMessage({ ...request, expiration });
+            const [jid, body, options] = calls.pop();
+            assert.deepStrictEqual([jid, body], legacy);
+            assert.deepStrictEqual(options, { ephemeralExpiration: expiration });
+            const opts = { ...options, userJid: '31600000000@s.whatsapp.net' };
+            // Start after media upload for images so this stays offline.
+            const msg = attachment
+                ? generateWAMessageFromContent(jid, { imageMessage: { caption: body.caption } }, opts)
+                : await generateWAMessage(jid, body, opts);
+            const decoded = proto.Message.decode(proto.Message.encode(msg.message).finish());
+            const inner = attachment ? decoded.imageMessage : decoded.extendedTextMessage;
+            assert.strictEqual(inner.caption || inner.text, data.message);
+            assert.strictEqual(inner.contextInfo.expiration, expiration);
+        }
+    }
+    for (const expiration of [0, -1, 60, 86400.5, '86400', true, null, [], {}]) {
+        await assert.rejects(bridge.handleSendMessage({ ...data, expiration }), /Invalid expiration/);
+    }
+    assert.strictEqual(calls.length, 0);
+}
+
+testExpiration().then(() => console.log('media content checks passed')).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
