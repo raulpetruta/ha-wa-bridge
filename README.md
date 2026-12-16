@@ -79,14 +79,15 @@ messages disappear after the interval. Copies and saved media may remain.
    folder outside `custom_components`. Record the host, port, app options and
    startup settings. Protect the backup and API token. Pause sending automations.
 2. If the bridge is already a **local** app, stop it, save its original source,
-   replace its source in the same `/addons/` folder with the contents of `wa-bridge/`
+   replace its source in the same local app folder with the contents of `wa-bridge/`
    and rebuild it under the same slug. Keep `run.sh` in Unix LF format. Do not
    uninstall or log out. Reusing the same app preserves its `/data/baileys_auth`
    directory under normal conditions. Check for ready status after starting.
 3. For a **repository-installed** app, a branch ZIP cannot update that app in place.
    For a trial, disable watchdog and automatic startup on the original, stop it
-   and leave it installed. Copy `wa-bridge/` from the ZIP to `/addons/wa-bridge/`
-   via the addons share. Refresh the app store, install the local WhatsApp Bridge,
+   and leave it installed. Copy the ZIP's `wa-bridge/` directory into the local
+   apps folder. With Terminal & SSH 10.6.0 over SFTP, the resulting path is
+   `/local_apps/wa-bridge/config.yaml`. Refresh the app store, install the local WhatsApp Bridge,
    set the same options, private API token and port, then start it. The local app
    has separate storage and usually needs a new linked device via QR. Leave the
    original device linked. If relinking is unacceptable, wait for an in-place
