@@ -41,69 +41,6 @@ The bridge can send WhatsApp messages as your linked account, read incoming mess
 
 ## Usage
 
-### Disappearing messages (optional)
-
-Update **both** components first. Older bridges silently ignore `expiration` and may send a persistent message.
-
-```yaml
-action: wa_bridge.send_message
-data:
-  number: "316XXXXXXXX"
-  message: "Test verdwijnend bericht"
-  expiration: 86400
-```
-
-Use `86400` (24 hours), `604800` (7 days) or `7776000` (90 days).
-Omit the field for the original behavior. The action also accepts the exact
-string values returned by the selector. The WebSocket field is an integer.
-For a captioned image add one of these fields under `data` and use `message` as the caption.
-
-```yaml
-media_path: /config/www/chart.png  # must be allowed by Home Assistant
-# Or use a URL accessible to Home Assistant instead
-# media_url: https://example.org/chart.png
-```
-
-This applies to `wa_bridge.send_message`. Baileys 7.0.0-rc14 maps the
-`ephemeralExpiration` send option to `contextInfo.expiration` itself.
-The bridge does not change chat timers, schedule deletion or remove old messages.
-Offline tests check encoded metadata. They cannot guarantee WhatsApp will honor it.
-Before relying on this, send non-sensitive text and both image variants to a test
-chat with a matching timer. Check the recipient for warnings and confirm the
-messages disappear after the interval. Copies and saved media may remain.
-
-#### Testing a branch on Home Assistant OS and rolling back
-
-1. Download the branch ZIP from GitHub and extract it. Back up Home Assistant,
-   including the installed bridge app and its data. Save the original integration
-   folder outside `custom_components`. Record the host, port, app options and
-   startup settings. Protect the backup and API token. Pause sending automations.
-2. If the bridge is already a **local** app, stop it, save its original source,
-   replace its source in the same local app folder with the contents of `wa-bridge/`
-   and rebuild it under the same slug. Keep `run.sh` in Unix LF format. Do not
-   uninstall or log out. Reusing the same app preserves its `/data/baileys_auth`
-   directory under normal conditions. Check for ready status after starting.
-3. For a **repository-installed** app, a branch ZIP cannot update that app in place.
-   For a trial, disable watchdog and automatic startup on the original, stop it
-   and leave it installed. Copy the ZIP's `wa-bridge/` directory into the local
-   apps folder. With Terminal & SSH 10.6.0 over SFTP, the resulting path is
-   `/local_apps/wa-bridge/config.yaml`. Refresh the app store, install the local WhatsApp Bridge,
-   set the same options, private API token and port, then start it. The local app
-   has separate storage and usually needs a new linked device via QR. Leave the
-   original device linked. If relinking is unacceptable, wait for an in-place
-   release from the same repository. Never run both on the same port.
-4. Replace `/config/custom_components/wa_bridge/` with the ZIP’s
-   `custom_components/wa_bridge/` and restart Home Assistant Core. Keep the existing
-   integration entry. If it used the old internal hostname, reconfigure it with
-   the local app hostname and port 3000. Verify connection and send a test before
-   resuming automations. Avoid automatic updates overwriting the trial build.
-5. To roll back, pause sends, remove `expiration` from actions and stop the trial.
-   Restore the old local source and rebuild, or restart the untouched original app
-   after disabling startup and watchdog on the trial. Restore the original integration
-   folder, restart Core, restore the previous host and startup settings, then verify
-   readiness before resuming sends. If necessary restore the app data from backup.
-   WhatsApp may require relinking if a session has expired or been revoked.
-
 ### Sending a Message
 You can send messages to any number using the service:
 
@@ -112,6 +49,44 @@ service: wa_bridge.send_message
 data:
   number: "40741234567" # Country code + Number (no "+" symbol) 
   message: "Hello from Home Assistant! 🏠"
+```
+
+### Disappearing messages
+
+Add `expiration` to `wa_bridge.send_message` to send a message that disappears after 24 hours (`86400`), 7 days (`604800`) or 90 days (`7776000`). It works for text and for photos or videos with a caption. Leave it out to send a normal message. The integration and the add-on both need 3.6.0 or newer, because older bridges ignore the field.
+
+```yaml
+action: wa_bridge.send_message
+data:
+  number: "40712345678"
+  message: "Door code for today: 4821"
+  expiration: 86400
+```
+
+This only sets the timer on the message itself. It doesn't change the chat's disappearing messages setting. If the chat's own timer is different, WhatsApp shows a "Sent with a different timer" notice on the message, and it still disappears after the time you set.
+
+### Keeping numbers and group IDs in one place
+
+In YAML scripts and automations you can use `!secret`:
+
+```yaml
+# secrets.yaml
+family_group: "120363012345678901"
+
+# scripts.yaml
+notify_family:
+  sequence:
+    - action: wa_bridge.send_message
+      data:
+        group_id: !secret family_group
+        message: "Washing machine is done"
+```
+
+Home Assistant's UI editor can't open a script or automation that uses `!secret`, so you edit those in the YAML file. If you build automations in the UI, keep the number or group ID in a text helper (Settings → Devices & services → Helpers → Text) and use a template instead:
+
+```yaml
+data:
+  group_id: "{{ states('input_text.family_group') }}"
 ```
 
 ### Sending to a Group

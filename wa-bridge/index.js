@@ -376,6 +376,63 @@ function findStoredPoll(key) {
     return undefined;
 }
 
+// Messages this bridge sent, kept so Baileys can re-send one when a
+// recipient's device asks for a retry (its own cache expires after 5 min and
+// never survives a restart). Keyed by message id only — retry receipts can
+// arrive with a different remoteJid than the one we sent to.
+const sentMessages = new Map();
+const MAX_STORED_SENT = 1000;
+const SENT_TTL_MS = 24 * 60 * 60 * 1000;
+
+function rememberSent(sent) {
+    const id = sent?.key?.id;
+    if (!id || !sent?.message) return;
+    sentMessages.set(id, { message: sent.message, at: Date.now() });
+    while (sentMessages.size > MAX_STORED_SENT) {
+        const oldest = sentMessages.keys().next().value;
+        sentMessages.delete(oldest);
+    }
+}
+
+function findSent(id) {
+    if (!id) return undefined;
+    const stored = sentMessages.get(id);
+    if (!stored) return undefined;
+    if (Date.now() - stored.at > SENT_TTL_MS) {
+        sentMessages.delete(id);
+        return undefined;
+    }
+    return stored;
+}
+
+// Baileys calls this when a retry receipt misses its own recent cache. Only
+// messages we sent may come back — never incoming ones.
+async function resendLookup(key) {
+    const found = findSent(key?.id) || findStoredPoll(key);
+    if (found) {
+        console.log(`WhatsApp asked for sent message ${key?.id} again (usually a resend request): found it.`);
+    } else {
+        console.error(`WhatsApp asked for sent message ${key?.id} again (usually a resend request): not available anymore, it can't be resent.`);
+    }
+    return found?.message;
+}
+
+const SENT_STATUS_LABELS = {
+    0: 'error',
+    1: 'pending',
+    2: 'sent (one check)',
+    3: 'delivered (two checks)',
+    4: 'read',
+    5: 'played',
+};
+
+function logDeliveryUpdate(key, update) {
+    if (!key?.fromMe || update?.status === undefined || update?.status === null) return;
+    const status = Number(update.status);
+    if (!findSent(key.id)) return;
+    console.log(`Message ${key.id} ${SENT_STATUS_LABELS[status] || `status ${status}`}`);
+}
+
 async function decryptStoredPollVote(msg, stored, me) {
     await ensureBaileysHelpers();
     const pollUpdate = unwrapMessage(msg?.message)?.pollUpdateMessage;
@@ -893,12 +950,11 @@ async function handleSendMessage({ number, message: text, group_name, group_id, 
     if (chatId) {
         try {
             const content = outgoingContent(text, media, mentions);
-            if (expiration === undefined) {
-                await sock.sendMessage(chatId, content);
-            } else {
-                await sock.sendMessage(chatId, content, { ephemeralExpiration: expiration });
-            }
-            console.log(`Sent ${media ? 'media ' : ''}message to ${chatId}: ${text || '(no caption)'}`);
+            const sent = expiration === undefined
+                ? await sock.sendMessage(chatId, content)
+                : await sock.sendMessage(chatId, content, { ephemeralExpiration: expiration });
+            if (sent) rememberSent(sent);
+            console.log(`Sent ${media ? 'media ' : ''}message to ${chatId} (id ${sent?.key?.id || 'unknown'}): ${text || '(no caption)'}`);
         } catch (sendErr) {
             console.error(`Failed to send message to ${chatId}:`, sendErr);
         }
@@ -919,8 +975,11 @@ async function handleSendPoll(number, group_name, group_id, pollQuestion, option
                     selectableCount: allow_multiple_answers ? 0 : 1,
                 },
             });
-            if (sent) rememberPoll(sent);
-            console.log(`Sent poll to ${chatId}: ${pollQuestion}`);
+            if (sent) {
+                rememberPoll(sent);
+                rememberSent(sent);
+            }
+            console.log(`Sent poll to ${chatId} (id ${sent?.key?.id || 'unknown'}): ${pollQuestion}`);
         } catch (sendErr) {
             console.error(`Failed to send poll to ${chatId}:`, sendErr);
         }
@@ -957,7 +1016,8 @@ async function handleSendEvent(number, group_name, group_id, eventName, eventDes
             userJid: sock.user.id,
         });
         await sock.relayMessage(chatId, created.message, { messageId: created.key.id });
-        console.log(`Sent event to ${chatId}: ${eventName}`);
+        rememberSent(created);
+        console.log(`Sent event to ${chatId} (id ${created.key?.id || 'unknown'}): ${eventName}`);
     } catch (sendErr) {
         console.error(`Failed to send event to ${chatId}:`, sendErr);
     }
@@ -1287,10 +1347,15 @@ async function startSocket() {
             syncFullHistory: false,
             markOnlineOnConnect: false,
             generateHighQualityLinkPreview: false,
-            getMessage: async (key) => findStoredPoll(key)?.message,
+            getMessage: resendLookup,
         });
         sock = socket;
         socket.ev.on('creds.update', saveCreds);
+        socket.ev.on('messages.update', (updates) => {
+            for (const { key, update } of updates) {
+                logDeliveryUpdate(key, update);
+            }
+        });
         socket.ev.on('connection.update', (update) => {
             handleConnectionUpdate(update).catch((err) => {
                 console.error('Error handling connection update:', err);
@@ -1403,6 +1468,12 @@ module.exports = {
     loadStoredPolls,
     pollMessages,
     findStoredPoll,
+    sentMessages,
+    rememberSent,
+    findSent,
+    resendLookup,
+    SENT_STATUS_LABELS,
+    logDeliveryUpdate,
     decryptStoredPollVote,
     handlePollUpdate,
     handleIncomingMessage,

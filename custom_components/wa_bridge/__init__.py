@@ -216,12 +216,17 @@ def _async_register_services(hass: HomeAssistant) -> None:
         options = call.data.get("options")
         allow_multiple_answers = call.data.get("allow_multiple_answers", False)
 
-        # Ensure options is a list
-        if not isinstance(options, list):
-            _LOGGER.error("Options must be a list")
-            return
+        if message is None or not str(message).strip():
+            raise ServiceValidationError("A poll needs a question in `message`.")
+        message = str(message)
 
-        await bridge.send_poll(number, group_name, message, options, allow_multiple_answers, group_id)
+        if not isinstance(options, list):
+            options = []
+        valid_options = [str(o) for o in options if o is not None and str(o).strip()]
+        if len(valid_options) < 2:
+            raise ServiceValidationError("A poll needs at least two options.")
+
+        await bridge.send_poll(number, group_name, message, valid_options, allow_multiple_answers, group_id)
 
     async def handle_send_event(call: ServiceCall):
         bridge = bridge_for(call)

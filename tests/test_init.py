@@ -16,6 +16,7 @@ from custom_components.wa_bridge.const import (
     DOMAIN,
     EVENT_MESSAGE_RECEIVED,
     SERVICE_SEND_MESSAGE,
+    SERVICE_SEND_POLL,
 )
 from custom_components.wa_bridge.helpers import normalize_host
 
@@ -293,6 +294,50 @@ async def test_invalid_expiration(hass, fake_bridges, value):
             blocking=True,
         )
     fake_bridges[0].send_message.assert_not_awaited()
+
+
+@pytest.mark.parametrize("message", [None, "", "   "])
+async def test_send_poll_missing_question(hass, fake_bridges, message):
+    """A poll without a real question is rejected before reaching the bridge."""
+    await _setup(hass, _entry(HOST1, "WhatsApp"))
+    data = {"number": "4074", "options": ["A", "B"]}
+    if message is not None:
+        data["message"] = message
+    with pytest.raises(ServiceValidationError, match="poll needs a question"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_SEND_POLL, data, blocking=True
+        )
+    fake_bridges[0].send_poll.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "options", [None, [], ["Only one"], ["A", "   "], "not-a-list"]
+)
+async def test_send_poll_too_few_options(hass, fake_bridges, options):
+    """A poll needs at least two non-blank options."""
+    await _setup(hass, _entry(HOST1, "WhatsApp"))
+    data = {"number": "4074", "message": "Pick one"}
+    if options is not None:
+        data["options"] = options
+    with pytest.raises(ServiceValidationError, match="at least two options"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_SEND_POLL, data, blocking=True
+        )
+    fake_bridges[0].send_poll.assert_not_awaited()
+
+
+async def test_send_poll_keeps_templated_numbers(hass, fake_bridges):
+    """Templates can render a question or options as numbers; send them as text."""
+    await _setup(hass, _entry(HOST1, "WhatsApp"))
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEND_POLL,
+        {"number": "4074", "message": 2026, "options": [10, 20, ""]},
+        blocking=True,
+    )
+    args = fake_bridges[0].send_poll.await_args.args
+    assert args[2] == "2026"
+    assert args[3] == ["10", "20"]
 
 
 async def test_gif_playback_reaches_bridge(
