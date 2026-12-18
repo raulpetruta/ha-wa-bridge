@@ -35,6 +35,19 @@ send_message:
       required: true
       selector:
         text:
+    expiration:
+      name: Disappearing message timer
+      description: Optional duration in seconds. Leave unset to use the existing behavior.
+      required: false
+      selector:
+        select:
+          options:
+            - label: "24 hours"
+              value: "86400"
+            - label: "7 days"
+              value: "604800"
+            - label: "90 days"
+              value: "7776000"
     mentions:
       name: Mentions
       description: Phone numbers to mention. Country code, no +. @c.us is optional. Each number is appended to the message when it is not already written as @number.

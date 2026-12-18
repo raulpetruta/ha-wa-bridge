@@ -128,7 +128,16 @@ class WhatsAppBridge:
         if self._ws:
             await self._ws.close()
 
-    async def send_message(self, number: str | None, message: str, group_name: str | None = None, group_id: str | None = None, media: dict | None = None, mentions: list | None = None):
+    async def send_message(
+        self,
+        number: str | None,
+        message: str,
+        group_name: str | None = None,
+        group_id: str | None = None,
+        media: dict | None = None,
+        mentions: list | None = None,
+        expiration: int | None = None,
+    ):
         """Send a message via the bridge."""
         self._ensure_ready("message")
 
@@ -148,6 +157,9 @@ class WhatsAppBridge:
 
         if media:
             payload["media"] = media
+
+        if expiration is not None:
+            payload["expiration"] = expiration
 
         if mentions:
             payload["mentions"] = mentions

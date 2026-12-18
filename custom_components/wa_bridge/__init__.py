@@ -156,6 +156,9 @@ async def _get_media_data(hass: HomeAssistant, media_url, media_path):
     return None
 
 
+_EXPIRATIONS = {"86400": 86400, "604800": 604800, "7776000": 7776000}
+
+
 def _async_register_services(hass: HomeAssistant) -> None:
     """Register the wa_bridge.* services once for all config entries."""
 
@@ -171,12 +174,22 @@ def _async_register_services(hass: HomeAssistant) -> None:
         media_url = call.data.get("media_url")
         media_path = call.data.get("media_path")
 
+        expiration = call.data.get("expiration")
+        if "expiration" in call.data:
+            # The HA select selector returns strings. Keep the wire format numeric.
+            if isinstance(expiration, str):
+                expiration = _EXPIRATIONS.get(expiration)
+            if type(expiration) is not int or expiration not in _EXPIRATIONS.values():
+                raise ServiceValidationError("expiration must be 86400, 604800 or 7776000 seconds")
+
         media = await _get_media_data(hass, media_url, media_path)
         if media and call.data.get("gif_playback"):
             media["gif_playback"] = True
         mentions = call.data.get("mentions")
 
-        await bridge.send_message(number, message, group, group_id, media, mentions)
+        await bridge.send_message(
+            number, message, group, group_id, media, mentions, expiration=expiration
+        )
 
     async def handle_send_broadcast(call: ServiceCall):
         bridge = bridge_for(call)
